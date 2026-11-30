@@ -86,9 +86,6 @@ export default function AdminHackathonSubmissionsPage() {
   const [actionError, setActionError] = useState('')
   const [actionMessage, setActionMessage] = useState('')
   const [exporting, setExporting] = useState(false)
-  const [exportError, setExportError] = useState('')
-  const [sheetUrl, setSheetUrl] = useState('')
-  const [popupBlocked, setPopupBlocked] = useState(false)
 
   // Search once typing pauses, from the first page.
   useEffect(() => {
@@ -367,34 +364,19 @@ export default function AdminHackathonSubmissionsPage() {
     feed.reload()
   }
 
-  const linkedSheetUrl = sheetUrl || hackathon?.export_spreadsheet_url || ''
-
   /**
-   * Push this hackathon's submissions into its linked Google Sheet and open it.
-   *
-   * The tab is opened after an await, so it is outside the user-gesture window
-   * and browsers may block it. `window.open` returns null when that happens —
-   * we keep the URL and render a link rather than leaving the admin thinking
-   * the sync silently failed.
+   * Download every submission of this hackathon as a CSV — all rounds, whatever
+   * round, filters or search the table is showing. A failure is reported like
+   * any other action and leaves the table as it is.
    */
-  const syncToGoogleSheet = async () => {
+  const exportCsv = async () => {
     setExporting(true)
-    setExportError('')
-    setPopupBlocked(false)
+    setActionError('')
+    setActionMessage('')
     try {
-      const result = await evaluationApi.syncHackathonToGoogleSheet(hackathonId)
-      const url = result?.spreadsheet_url || ''
-      setSheetUrl(url)
-      if (!url) {
-        setExportError('The sync finished but did not return a spreadsheet link.')
-        return
-      }
-      const opened = window.open(url, '_blank', 'noopener,noreferrer')
-      if (!opened) setPopupBlocked(true)
-      // Pick up export_spreadsheet_url / _synced_at for the header line.
-      reloadHackathon({ force: true })
+      await evaluationApi.exportHackathonSubmissionsCsv(hackathonId)
     } catch (err) {
-      setExportError(err.message || 'Could not sync submissions to Google Sheets.')
+      setActionError(err?.message || 'Unable to export submissions.')
     } finally {
       setExporting(false)
     }
@@ -427,12 +409,17 @@ export default function AdminHackathonSubmissionsPage() {
             )}
             <Button
               variant="secondary"
-              onClick={syncToGoogleSheet}
+              onClick={exportCsv}
               loading={exporting}
-              disabled={exporting}
-              leftIcon={<Icon name="upload" size={17} />}
+              disabled={exporting || !allSubmissionsCount}
+              leftIcon={<Icon name="download" size={17} />}
+              title={
+                allSubmissionsCount
+                  ? 'Download every submission in this hackathon'
+                  : 'No submissions to export'
+              }
             >
-              {exporting ? 'Syncing…' : 'Sync to Google Sheets'}
+              {exporting ? 'Exporting…' : 'Export CSV'}
             </Button>
             <Button
               variant="ghost"
@@ -454,21 +441,6 @@ export default function AdminHackathonSubmissionsPage() {
         }
       />
 
-      {/* Once a sheet exists the admin can reach it without re-syncing. */}
-      {linkedSheetUrl && (
-        <p className="-mt-3 mb-5 flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
-          <Icon name="clipboard" size={14} />
-          <a href={linkedSheetUrl} target="_blank" rel="noopener noreferrer" className="underline">
-            Google Sheet
-          </a>
-          <span>
-            {hackathon?.export_spreadsheet_synced_at
-              ? `· last synced ${formatDateTime(hackathon.export_spreadsheet_synced_at)}`
-              : '· not synced yet'}
-          </span>
-        </p>
-      )}
-
       {hackathon?.banner_url && (
         <div className="admin-hackathon-queue-banner">
           <img src={hackathon.banner_url} alt="" />
@@ -487,16 +459,6 @@ export default function AdminHackathonSubmissionsPage() {
       )}
       {actionError && <Alert variant="danger">{actionError}</Alert>}
       {actionMessage && <Alert variant="success">{actionMessage}</Alert>}
-      {/* This app has no toast layer, so sync feedback lands beside the other
-          action results rather than floating over the page. */}
-      {exportError && <Alert variant="danger">{exportError}</Alert>}
-      {popupBlocked && sheetUrl && (
-        <Alert variant="warning" title="Sheet updated — your browser blocked the new tab">
-          <a href={sheetUrl} target="_blank" rel="noopener noreferrer" className="underline">
-            Open the Google Sheet
-          </a>
-        </Alert>
-      )}
 
       {showRoundPicker ? (
         /* Round picker. Submissions are filed per timeline round, so the
