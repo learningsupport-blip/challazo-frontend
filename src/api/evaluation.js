@@ -1,4 +1,4 @@
-import { api } from './client'
+import { api, download } from './client'
 import { EVALUATION_STATUS } from '../utils/constants'
 import { uploadVideoToStorage } from '../utils/videoUpload'
 
@@ -161,21 +161,17 @@ export const evaluationApi = {
     return hackathons
   },
 
-  /** Admin queue for one hackathon. */
   /**
-   * Push every submission in this hackathon into its linked Google Sheet,
-   * creating the sheet on the first sync. One tab per timeline round plus a
-   * summary; text-only submissions are included with blank video columns.
-   *
-   * Returns the sheet's `spreadsheet_url`, which is also readable afterwards
-   * from GET /hackathons/{id} as `export_spreadsheet_url`.
+   * Admin only: download every submission of a hackathon — all rounds, with
+   * submission details and scores — as a CSV. The file is saved under the
+   * backend's filename, `submissions-<hackathonId>.csv` if it sends none.
+   * 404 for an unknown hackathon. Resolves to the filename used.
    */
-  syncHackathonToGoogleSheet: (hackathonId, options) =>
-    api.post(
-      `/submissions/admin/hackathons/${encodeURIComponent(hackathonId)}/export/google-sheet`,
-      undefined,
-      options,
-    ),
+  exportHackathonSubmissionsCsv: (hackathonId, options) =>
+    download(`/submissions/admin/hackathons/${encodeURIComponent(hackathonId)}/export/csv`, {
+      fallbackName: `submissions-${hackathonId}.csv`,
+      ...options,
+    }),
 
   /**
    * One page of a hackathon's submissions for the admin queue.
