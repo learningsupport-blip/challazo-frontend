@@ -14,6 +14,8 @@ export const AUTH_ERROR = {
   PHONE_MISMATCH: 'PHONE_MISMATCH',
   INVALID_CODE: 'INVALID_CODE',
   EXPIRED: 'EXPIRED',
+  // verify-otp before any code was sent (or after it was used up).
+  NO_CODE: 'NO_CODE',
   RESEND_COOLDOWN: 'RESEND_COOLDOWN',
   TOO_MANY_ATTEMPTS: 'TOO_MANY_ATTEMPTS',
   NOT_VERIFIED: 'NOT_VERIFIED',
@@ -86,6 +88,8 @@ const MESSAGES = {
     'Too many incorrect attempts. Request a new code to continue.',
   [AUTH_ERROR.INVALID_CODE]: 'That code is not correct. Check it and try again, or resend.',
   [AUTH_ERROR.EXPIRED]: 'That code has expired. Resend to get a new one.',
+  [AUTH_ERROR.NO_CODE]: 'No code is waiting. Resend to get a new one.',
+  [AUTH_ERROR.ALREADY_VERIFIED]: 'This is already verified.',
   [AUTH_ERROR.RESEND_COOLDOWN]:
     'A code was sent a moment ago. Wait for the timer before requesting another.',
   [AUTH_ERROR.NOT_VERIFIED]:
@@ -219,5 +223,9 @@ export function resendCooldownSeconds(err, fallback = 60) {
     source.seconds ??
     err?.data?.retry_after
   const seconds = Number(raw)
-  return Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : fallback
+  if (Number.isFinite(seconds) && seconds > 0) return Math.ceil(seconds)
+  // The email OTP cooldown only says it in words: "Wait 42 seconds before ...".
+  const text = String(source.message || err?.message || '')
+  const match = text.match(/wait (\d+) seconds?/i)
+  return match ? Number(match[1]) : fallback
 }

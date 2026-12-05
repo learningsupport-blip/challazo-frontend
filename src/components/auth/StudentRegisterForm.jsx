@@ -3,26 +3,24 @@ import { useNavigate } from 'react-router-dom'
 import Input, { Select } from '../ui/Input'
 import Button from '../ui/Button'
 import Alert from '../ui/Alert'
-import { LoadingBlock } from '../ui/Spinner'
 import OtpRow from './OtpRow'
 import PasswordFields from './PasswordFields'
-import { authApi, registerStartPayload } from '../../api/auth'
+import { authApi } from '../../api/auth'
 import { AUTH_ERROR, authErrorCode, authErrorField, authErrorMessage } from '../../api/authErrors'
 import { setCsrfToken } from '../../api/client'
 import { productsApi } from '../../api/products'
 import { useAsync } from '../../hooks/useAsync'
-import { useRegistrationConfig } from '../../hooks/useRegistrationConfig'
 import { useAuth } from '../../hooks/useAuth'
 import { VERIFY, useRegistrationVerification } from '../../hooks/useRegistrationVerification'
 import { queryKeys } from '../../lib/queryKeys'
-import { ROLE_HOME, VERIFICATION_GROUPS } from '../../utils/constants'
+import { ROLE_HOME } from '../../utils/constants'
 import { validateStudentSignupForm } from '../../utils/validators'
 import { trackEvent } from '../../lib/logrocket'
 
 const INITIAL = {
+  email: '',
   first_name: '',
   last_name: '',
-  email: '',
   // 'yes' | 'no' | '' (not answered yet)
   is_nxtwave_student: '',
   product_id: '',
@@ -40,6 +38,7 @@ const PRODUCT_CODES = [
 /** Sign-up says some codes differently: there is only an email to verify here. */
 const SIGNUP_MESSAGES = {
   [AUTH_ERROR.NOT_VERIFIED]: 'Verify your email before creating your account.',
+  [AUTH_ERROR.EMAIL_MISMATCH]: 'This is not the email you verified. Verify it again.',
   [AUTH_ERROR.SESSION_EXPIRED]: 'Your email verification expired. Send a new OTP.',
   [AUTH_ERROR.SESSION_NOT_FOUND]: 'Your email verification expired. Send a new OTP.',
 }
@@ -55,22 +54,31 @@ const signupErrorMessage = (err, fallback) =>
   SIGNUP_MESSAGES[authErrorCode(err)] || authErrorMessage(err, fallback)
 
 /**
- * Waits for the public registration config, then renders the form with it: a
- * switched-off email channel keeps the field but loses its OTP step.
+ * What still stands between the student and "Create account", one thing at a
+ * time in the order of the form; '' when nothing does.
  */
-export default function StudentRegisterForm() {
-  const { ready, emailRequired } = useRegistrationConfig(VERIFICATION_GROUPS.STUDENT)
-  if (!ready) return <LoadingBlock label="Loading registration…" />
-  return <StudentRegisterFormBody emailRequired={emailRequired} />
+function missingStep({ emailVerified, emailValid, fieldErrors, noProducts }) {
+  if (!emailValid) return 'Enter a valid email to continue.'
+  if (!emailVerified) return 'Verify your email to continue.'
+  if (fieldErrors.first_name) return 'Enter your first name.'
+  if (fieldErrors.last_name) return 'Enter your last name.'
+  if (fieldErrors.is_nxtwave_student) return 'Answer whether you are with a NxtWave product.'
+  if (fieldErrors.product_id) {
+    return noProducts ? 'No products are open for sign-up yet.' : 'Select your product.'
+  }
+  if (fieldErrors.password) return 'Choose a password with 8+ characters, a letter and a number.'
+  if (fieldErrors.confirm_password) return 'Make both passwords match.'
+  return ''
 }
 
 /**
- * Short (V2) student sign-up: name, email (OTP), the NxtWave question, the
- * product when the answer is Yes, and a password. The mobile number, campus,
- * batch and NIAT ID are asked on first login at /complete-profile, which the
- * Layout redirect sends the new account to (`profile_completed: false`).
+ * Short (V2) student sign-up: email (always OTP-verified, whatever the
+ * config's student email toggle says), name, the NxtWave question, the product
+ * when the answer is Yes, and a password. The mobile number, campus, batch and
+ * NIAT ID are asked on first login at /complete-profile, which the Layout
+ * redirect sends the new account to (`profile_completed: false`).
  */
-function StudentRegisterFormBody({ emailRequired }) {
+export default function StudentRegisterForm() {
   const navigate = useNavigate()
   const { refresh } = useAuth()
   const [form, setForm] = useState(INITIAL)
@@ -95,7 +103,7 @@ function StudentRegisterFormBody({ emailRequired }) {
 
   // Email only: no mobile is asked at sign-up, so the phone channel is off.
   const verification = useRegistrationVerification({
-    emailRequired,
+    emailRequired: true,
     phoneRequired: false,
     email: form.email,
     countryCode: '+91',
@@ -103,7 +111,7 @@ function StudentRegisterFormBody({ emailRequired }) {
     onFieldError: (field, message) => setErrors((prev) => ({ ...prev, [field]: message })),
   })
 
-  const emailVerified = !emailRequired || verification.emailState === VERIFY.VERIFIED
+  const emailVerified = verification.emailState === VERIFY.VERIFIED
   const fieldErrors = validateStudentSignupForm(form)
   const canSubmit = emailVerified && Object.keys(fieldErrors).length === 0
 
@@ -112,8 +120,9 @@ function StudentRegisterFormBody({ emailRequired }) {
     setForm((current) => ({ ...current, [key]: value }))
     setErrors((prev) => ({ ...prev, [key]: undefined }))
     setSubmitError('')
-    // A new address needs a new code. The hook re-binds the session on the next send.
-    if (key === 'email' && verification.emailState === VERIFY.VERIFIED) {
+    // A code sent to the old address must not verify the new one: back to
+    // Verify. The hook re-binds the session on the next send.
+    if (key === 'email' && verification.emailState !== VERIFY.IDLE) {
       verification.resetEmailVerification()
     }
   }
@@ -130,19 +139,6 @@ function StudentRegisterFormBody({ emailRequired }) {
     setSubmitError('')
   }
 
-  /**
-   * The session register/complete needs. With the email channel on it is the
-   * one the OTP was verified against; with it off, open one now with the
-   * email only (register/start never gets a mobile in V2).
-   */
-  const sessionForSubmit = async () => {
-    if (emailRequired) return verification.getSessionId()
-    const { session_id: sessionId } = await authApi.registerStart(
-      registerStartPayload({ email: verification.email }),
-    )
-    return sessionId
-  }
-
   const handleSubmit = async (event) => {
     event.preventDefault()
     const validation = validateStudentSignupForm(form)
@@ -155,9 +151,9 @@ function StudentRegisterFormBody({ emailRequired }) {
     setLoading(true)
     setSubmitError('')
     try {
-      const sessionId = await sessionForSubmit()
+      // The session the email OTP was verified on (the backend requires it).
       const data = await authApi.registerComplete({
-        session_id: sessionId,
+        session_id: verification.getSessionId(),
         first_name: form.first_name.trim(),
         last_name: form.last_name.trim(),
         email: verification.email,
@@ -179,9 +175,10 @@ function StudentRegisterFormBody({ emailRequired }) {
         setForm((current) => ({ ...current, product_id: '' }))
         reloadProducts({ force: true })
       }
-      // The verified session is gone: the email has to be verified again.
+      // The verified session is gone, or verified another address: verify again.
       if (
         code === AUTH_ERROR.NOT_VERIFIED ||
+        code === AUTH_ERROR.EMAIL_MISMATCH ||
         code === AUTH_ERROR.SESSION_EXPIRED ||
         code === AUTH_ERROR.SESSION_NOT_FOUND
       ) {
@@ -195,13 +192,14 @@ function StudentRegisterFormBody({ emailRequired }) {
     }
   }
 
-  const disabledReason = !canSubmit
-    ? !emailVerified
-      ? 'Verify your email to create your account.'
-      : isYes && noProducts
-        ? 'No products are open for sign-up yet.'
-        : 'Fill every required field and match the password rules.'
-    : ''
+  const disabledReason = canSubmit
+    ? ''
+    : missingStep({
+        emailVerified,
+        emailValid: verification.emailReady,
+        fieldErrors,
+        noProducts: isYes && noProducts,
+      })
 
   const emailField = (
     <Input
@@ -220,6 +218,21 @@ function StudentRegisterFormBody({ emailRequired }) {
   return (
     <form className="stack-md" onSubmit={handleSubmit} noValidate>
       {submitError && <Alert variant="danger">{submitError}</Alert>}
+
+      <OtpRow
+        label="Email"
+        state={verification.emailState}
+        code={verification.emailCode}
+        error={verification.emailError}
+        cooldown={verification.emailCooldown}
+        canStart={verification.emailReady}
+        onCodeChange={verification.setEmailCode}
+        sentTo={verification.email}
+        onVerify={verification.sendEmailOtp}
+        onConfirm={verification.confirmEmailOtp}
+        onResend={verification.sendEmailOtp}
+        extra={emailField}
+      />
 
       <div className="grid gap-3 sm:grid-cols-2">
         <Input
@@ -241,26 +254,6 @@ function StudentRegisterFormBody({ emailRequired }) {
           error={errors.last_name}
         />
       </div>
-
-      {emailRequired ? (
-        <OtpRow
-          label="Email"
-          verifyLabel="Send OTP"
-          state={verification.emailState}
-          code={verification.emailCode}
-          error={verification.emailError}
-          cooldown={verification.emailCooldown}
-          canStart={verification.emailReady}
-          onCodeChange={verification.setEmailCode}
-          sentTo={verification.email}
-          onVerify={verification.sendEmailOtp}
-          onConfirm={verification.confirmEmailOtp}
-          onResend={verification.sendEmailOtp}
-          extra={emailField}
-        />
-      ) : (
-        emailField
-      )}
 
       <fieldset className="field" aria-describedby={errors.is_nxtwave_student ? 'nxtwave-error' : undefined}>
         <legend className="label">
