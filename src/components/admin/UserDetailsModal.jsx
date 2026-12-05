@@ -18,6 +18,7 @@ const KNOWN_KEYS = new Set([
   'mobile_national', 'country_code', 'email_verified', 'phone_verified',
   'niat_id', 'college_id', 'college_type', 'employee_id', 'university', 'university_id', 'university_name', 'university_location',
   'created_at', 'updated_at',
+  'product_id', 'product_name', 'product_category', 'is_nxtwave_student',
 ])
 
 /** Never shown, even if an endpoint ever returns them. */
@@ -299,6 +300,18 @@ export default function UserDetailsModal({
           </Section>
         ) : (
           <Section title="Academic">
+            <Row label="Product" value={user.product_name} pending={loading} />
+            <Row
+              label="NxtWave student"
+              value={
+                typeof user.is_nxtwave_student === 'boolean'
+                  ? user.is_nxtwave_student
+                    ? 'Yes'
+                    : 'No'
+                  : ''
+              }
+              pending={loading}
+            />
             <Row label="College type" value={collegeType} />
             {isNonNiat ? (
               <Row label="College ID" value={user.college_id} copy={user.college_id} mono pending={loading} />
