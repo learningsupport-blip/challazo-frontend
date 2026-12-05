@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import AuthShell from '../../components/layout/AuthShell'
 import MobileField from '../../components/auth/MobileField'
+import StudentProfileForm from '../../components/auth/StudentProfileForm'
 import OtpRow from '../../components/auth/OtpRow'
 import Alert from '../../components/ui/Alert'
 import Button from '../../components/ui/Button'
@@ -52,6 +53,13 @@ function channelsText(emailRequired, phoneRequired) {
  */
 export default function ProfileCompletionPage() {
   const { user } = useAuth()
+  // Students from the short (V2) sign-up have their own first-login form.
+  if (user?.role === ROLES.STUDENT) return <StudentProfileForm />
+  return <StaffProfileCompletion user={user} />
+}
+
+/** The staff flow, unchanged. */
+function StaffProfileCompletion({ user }) {
   const config = useRegistrationConfig(VERIFICATION_GROUPS.APPLICATION_ACCESS)
   if (!config.ready) {
     return (
