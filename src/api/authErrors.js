@@ -14,6 +14,8 @@ export const AUTH_ERROR = {
   PHONE_MISMATCH: 'PHONE_MISMATCH',
   INVALID_CODE: 'INVALID_CODE',
   EXPIRED: 'EXPIRED',
+  // verify-otp before any code was sent (or after it was used up).
+  NO_CODE: 'NO_CODE',
   RESEND_COOLDOWN: 'RESEND_COOLDOWN',
   TOO_MANY_ATTEMPTS: 'TOO_MANY_ATTEMPTS',
   NOT_VERIFIED: 'NOT_VERIFIED',
@@ -41,6 +43,24 @@ export const AUTH_ERROR = {
   PHONE_NOT_ON_FILE: 'PHONE_NOT_ON_FILE',
   IDENTIFIER_MISMATCH: 'IDENTIFIER_MISMATCH',
   PURPOSE_MISMATCH: 'PURPOSE_MISMATCH',
+  // Sign-up V2: the product dropdown.
+  PRODUCT_ID_REQUIRED: 'PRODUCT_ID_REQUIRED',
+  PRODUCT_INACTIVE: 'PRODUCT_INACTIVE',
+  PRODUCT_NOT_SELECTABLE: 'PRODUCT_NOT_SELECTABLE',
+  PRODUCT_NOT_FOUND: 'PRODUCT_NOT_FOUND',
+  GENERAL_PRODUCT_MISSING: 'GENERAL_PRODUCT_MISSING',
+  // Student first-login profile.
+  MOBILE_TAKEN: 'MOBILE_TAKEN',
+  CAMPUS_REQUIRED: 'CAMPUS_REQUIRED',
+  CAMPUS_NOT_NIAT: 'CAMPUS_NOT_NIAT',
+  BATCH_REQUIRED: 'BATCH_REQUIRED',
+  PROFILE_ALREADY_COMPLETE: 'PROFILE_ALREADY_COMPLETE',
+  // Product Management (admin).
+  PRODUCT_EXISTS: 'PRODUCT_EXISTS',
+  GENERAL_PRODUCT_EXISTS: 'GENERAL_PRODUCT_EXISTS',
+  GENERAL_PRODUCT_LOCKED: 'GENERAL_PRODUCT_LOCKED',
+  PRODUCT_HAS_USERS: 'PRODUCT_HAS_USERS',
+  ASSOCIATE_ALL_NIAT_ONLY: 'ASSOCIATE_ALL_NIAT_ONLY',
 }
 
 /**
@@ -68,6 +88,8 @@ const MESSAGES = {
     'Too many incorrect attempts. Request a new code to continue.',
   [AUTH_ERROR.INVALID_CODE]: 'That code is not correct. Check it and try again, or resend.',
   [AUTH_ERROR.EXPIRED]: 'That code has expired. Resend to get a new one.',
+  [AUTH_ERROR.NO_CODE]: 'No code is waiting. Resend to get a new one.',
+  [AUTH_ERROR.ALREADY_VERIFIED]: 'This is already verified.',
   [AUTH_ERROR.RESEND_COOLDOWN]:
     'A code was sent a moment ago. Wait for the timer before requesting another.',
   [AUTH_ERROR.NOT_VERIFIED]:
@@ -84,6 +106,23 @@ const MESSAGES = {
   [AUTH_ERROR.COLLEGE_ID_TAKEN]: 'That College ID is already registered at this university.',
   [AUTH_ERROR.UNKNOWN_BATCH]: 'That batch is no longer available. Choose your batch again.',
   [AUTH_ERROR.BATCH_UNIVERSITY_MISMATCH]: 'Select a batch for this university.',
+  [AUTH_ERROR.PRODUCT_ID_REQUIRED]: 'Select your product.',
+  [AUTH_ERROR.PRODUCT_INACTIVE]: 'This product is not open for sign-up. Choose another.',
+  [AUTH_ERROR.PRODUCT_NOT_SELECTABLE]: 'This product cannot be chosen. Choose another.',
+  [AUTH_ERROR.PRODUCT_NOT_FOUND]: 'That product is no longer available. Choose again.',
+  [AUTH_ERROR.GENERAL_PRODUCT_MISSING]:
+    'Sign-up is not set up yet. Please try again later or contact support.',
+  [AUTH_ERROR.MOBILE_TAKEN]: 'That mobile number is already used by another account.',
+  [AUTH_ERROR.CAMPUS_REQUIRED]: 'Select your campus.',
+  [AUTH_ERROR.CAMPUS_NOT_NIAT]: 'Select a NIAT campus.',
+  [AUTH_ERROR.BATCH_REQUIRED]: 'Select your batch.',
+  [AUTH_ERROR.PROFILE_ALREADY_COMPLETE]: 'Your profile is already complete.',
+  [AUTH_ERROR.PRODUCT_EXISTS]: 'A product with this name already exists.',
+  [AUTH_ERROR.GENERAL_PRODUCT_EXISTS]: 'There is already a General product. Only one is allowed.',
+  [AUTH_ERROR.GENERAL_PRODUCT_LOCKED]:
+    'The General product must stay General and active, and cannot be deleted.',
+  [AUTH_ERROR.PRODUCT_HAS_USERS]: 'This product has students. Turn it off instead of deleting.',
+  [AUTH_ERROR.ASSOCIATE_ALL_NIAT_ONLY]: '"Associate all NIAT campuses" is only for NIAT products.',
 }
 
 /** Human-readable text for a registration failure. */
@@ -108,6 +147,14 @@ const FIELD_BY_CODE = {
   [AUTH_ERROR.COLLEGE_ID_REQUIRED]: 'college_id',
   [AUTH_ERROR.COLLEGE_ID_TAKEN]: 'college_id',
   [AUTH_ERROR.BATCH_UNIVERSITY_MISMATCH]: 'batch_id',
+  [AUTH_ERROR.PRODUCT_ID_REQUIRED]: 'product_id',
+  [AUTH_ERROR.PRODUCT_INACTIVE]: 'product_id',
+  [AUTH_ERROR.PRODUCT_NOT_SELECTABLE]: 'product_id',
+  [AUTH_ERROR.PRODUCT_NOT_FOUND]: 'product_id',
+  [AUTH_ERROR.MOBILE_TAKEN]: 'mobile_national',
+  [AUTH_ERROR.CAMPUS_REQUIRED]: 'university_id',
+  [AUTH_ERROR.CAMPUS_NOT_NIAT]: 'university_id',
+  [AUTH_ERROR.BATCH_REQUIRED]: 'batch_id',
 }
 
 /** Form field a failure should be reported against, or '' for form-level. */
@@ -176,5 +223,9 @@ export function resendCooldownSeconds(err, fallback = 60) {
     source.seconds ??
     err?.data?.retry_after
   const seconds = Number(raw)
-  return Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : fallback
+  if (Number.isFinite(seconds) && seconds > 0) return Math.ceil(seconds)
+  // The email OTP cooldown only says it in words: "Wait 42 seconds before ...".
+  const text = String(source.message || err?.message || '')
+  const match = text.match(/wait (\d+) seconds?/i)
+  return match ? Number(match[1]) : fallback
 }

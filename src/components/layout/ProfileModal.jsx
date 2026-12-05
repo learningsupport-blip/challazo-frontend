@@ -198,6 +198,7 @@ export default function ProfileModal({ onClose }) {
 
           {isStudent && (
             <>
+              <ReadOnlyField label="Product" value={profile.product_name} />
               <div className="grid gap-3 sm:grid-cols-2">
                 {profile.college_type === COLLEGE_TYPES.NON_NIAT ? (
                   <ReadOnlyField label="College ID" value={profile.college_id} />

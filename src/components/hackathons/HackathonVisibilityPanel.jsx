@@ -4,12 +4,15 @@ import Alert from '../ui/Alert'
 import Button from '../ui/Button'
 import Icon from '../ui/Icon'
 import { LoadingBlock } from '../ui/Spinner'
+import { PRODUCT_CATEGORY_LABELS } from '../../api/products'
 import {
   formFromResponse,
   saveBlocker,
   setAllBatches,
+  setAllProducts,
   setAllUniversities,
   toggleBatch,
+  toggleProduct,
   toggleUniversity,
   visibilityPayload,
   visibilitySummary,
@@ -109,18 +112,18 @@ function groupBatches(batches) {
 }
 
 /**
- * Who sees this hackathon on their dashboard: students whose university AND
- * batch are both allowed. Either side can be "all", which also covers
- * universities and batches created later — so it is saved as the flag, never
- * as a list of today's ids.
+ * Who sees this hackathon on their dashboard: students on an allowed product,
+ * and, for NIAT-product students only, whose university AND batch are both
+ * allowed. Any side can be "all", which also covers rows created later — so it
+ * is saved as the flag, never as a list of today's ids.
  *
- * Loads on open (the accordion is lazy); one PUT saves both lists, and the
+ * Loads on open (the accordion is lazy); one PUT saves every list, and the
  * response replaces the form. Selection rules live in visibilityRules.js.
  *
  * Written without try/finally so the React Compiler can optimise it.
  */
 export default function HackathonVisibilityPanel({ hackathonId }) {
-  const [catalog, setCatalog] = useState({ universities: [], batches: [] })
+  const [catalog, setCatalog] = useState({ universities: [], batches: [], products: [] })
   const [form, setForm] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -132,6 +135,7 @@ export default function HackathonVisibilityPanel({ hackathonId }) {
     setCatalog({
       universities: Array.isArray(payload?.universities) ? payload.universities : [],
       batches: Array.isArray(payload?.batches) ? payload.batches : [],
+      products: Array.isArray(payload?.products) ? payload.products : [],
     })
     setForm(formFromResponse(payload))
   }
@@ -196,7 +200,7 @@ export default function HackathonVisibilityPanel({ hackathonId }) {
     )
   }
 
-  const { universities, batches } = catalog
+  const { universities, batches, products } = catalog
   const shownBatches = visibleBatches(form, batches)
   const blocker = saveBlocker(form, batches)
 
@@ -214,11 +218,46 @@ export default function HackathonVisibilityPanel({ hackathonId }) {
     },
   ]
   const batchGroups = groupBatches(shownBatches)
+  const productGroups = [
+    {
+      key: 'all',
+      label: '',
+      rows: products.map((product) => ({
+        id: product.id,
+        primary: product.name || product.id,
+        secondary: [
+          PRODUCT_CATEGORY_LABELS[product.category] || product.category,
+          product.is_active === false ? 'Off' : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      })),
+    },
+  ]
 
   return (
     <div className="stack-md">
       {saveError && <Alert variant="danger">{saveError}</Alert>}
       {message && <Alert variant="success">{message}</Alert>}
+
+      <div className="stack-sm">
+        <SelectionCard
+          icon="gift"
+          title="Which products can see this hackathon"
+          allLabel="All products"
+          allOn={form.allProducts}
+          onAll={(on) => change(setAllProducts(form, on, products))}
+          groups={productGroups}
+          isChecked={(id) => form.allProducts || form.productIds.has(id)}
+          onToggle={(id) => change(toggleProduct(form, id, products))}
+          empty="No products yet. Add them in Product Management."
+          disabled={saving}
+        />
+        <p className="flex items-center gap-1.5 text-[12.5px] text-muted">
+          <Icon name="info" size={14} />
+          Campus and batch rules apply only to NIAT students.
+        </p>
+      </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <SelectionCard
