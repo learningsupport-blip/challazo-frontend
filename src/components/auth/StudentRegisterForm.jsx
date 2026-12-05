@@ -4,70 +4,73 @@ import Input, { Select } from '../ui/Input'
 import Button from '../ui/Button'
 import Alert from '../ui/Alert'
 import { LoadingBlock } from '../ui/Spinner'
-import { MONO } from '../drop/theme'
-import MobileField from './MobileField'
 import OtpRow from './OtpRow'
 import PasswordFields from './PasswordFields'
-import { authApi } from '../../api/auth'
+import { authApi, registerStartPayload } from '../../api/auth'
 import { AUTH_ERROR, authErrorCode, authErrorField, authErrorMessage } from '../../api/authErrors'
 import { setCsrfToken } from '../../api/client'
-import { batchesApi, universitiesApi } from '../../api/universities'
+import { productsApi } from '../../api/products'
 import { useAsync } from '../../hooks/useAsync'
 import { useRegistrationConfig } from '../../hooks/useRegistrationConfig'
 import { useAuth } from '../../hooks/useAuth'
 import { VERIFY, useRegistrationVerification } from '../../hooks/useRegistrationVerification'
 import { queryKeys } from '../../lib/queryKeys'
-import { RECAPTCHA_CONTAINER_ID } from '../../lib/firebasePhone'
-import { ROLE_HOME } from '../../utils/constants'
-import { COLLEGE_ID_MAX_LENGTH, validateStudentForm } from '../../utils/validators'
-import { COLLEGE_TYPES, VERIFICATION_GROUPS } from '../../utils/constants'
+import { ROLE_HOME, VERIFICATION_GROUPS } from '../../utils/constants'
+import { validateStudentSignupForm } from '../../utils/validators'
 import { trackEvent } from '../../lib/logrocket'
-
-/** Shown as the placeholder and an example under the field — not a rule. */
-const NIAT_ID_SAMPLE = 'N25H05F9974'
-
-const NO_BATCHES_MESSAGE = 'No batches are available for this university.'
 
 const INITIAL = {
   first_name: '',
   last_name: '',
   email: '',
-  // The campus is chosen by id: the backend owns the label, so a typed name
-  // would only be a second spelling of something it already knows.
-  university_id: '',
-  // Always one of the chosen university's batches; cleared whenever the
-  // university changes.
-  batch_id: '',
-  // Exactly one of these is sent, by the selected university's college type.
-  niat_id: '',
-  college_id: '',
-  country_code: '+91',
-  mobile_national: '',
+  // 'yes' | 'no' | '' (not answered yet)
+  is_nxtwave_student: '',
+  product_id: '',
   password: '',
   confirm_password: '',
 }
 
-/** What the disabled Create button asks for, given which channels are on. */
-function verifyPrompt(emailRequired, phoneRequired) {
-  if (emailRequired && phoneRequired) return 'Verify both email and mobile number to create your account.'
-  if (emailRequired) return 'Verify your email to create your account.'
-  if (phoneRequired) return 'Verify your mobile number to create your account.'
-  return 'Fill every required field and match the password rules.'
+const PRODUCT_CODES = [
+  AUTH_ERROR.PRODUCT_ID_REQUIRED,
+  AUTH_ERROR.PRODUCT_INACTIVE,
+  AUTH_ERROR.PRODUCT_NOT_SELECTABLE,
+  AUTH_ERROR.PRODUCT_NOT_FOUND,
+]
+
+/** Sign-up says some codes differently: there is only an email to verify here. */
+const SIGNUP_MESSAGES = {
+  [AUTH_ERROR.NOT_VERIFIED]: 'Verify your email before creating your account.',
+  [AUTH_ERROR.SESSION_EXPIRED]: 'Your email verification expired. Send a new OTP.',
+  [AUTH_ERROR.SESSION_NOT_FOUND]: 'Your email verification expired. Send a new OTP.',
 }
+
+/** Field for a failure on this form, or '' for the form-level alert. */
+function signupErrorField(err) {
+  const code = authErrorCode(err)
+  if (code === AUTH_ERROR.NOT_VERIFIED) return 'email'
+  return authErrorField(err)
+}
+
+const signupErrorMessage = (err, fallback) =>
+  SIGNUP_MESSAGES[authErrorCode(err)] || authErrorMessage(err, fallback)
 
 /**
  * Waits for the public registration config, then renders the form with it: a
- * channel switched off keeps its field but loses its Verify step.
+ * switched-off email channel keeps the field but loses its OTP step.
  */
 export default function StudentRegisterForm() {
-  const { ready, emailRequired, phoneRequired } = useRegistrationConfig(VERIFICATION_GROUPS.STUDENT)
+  const { ready, emailRequired } = useRegistrationConfig(VERIFICATION_GROUPS.STUDENT)
   if (!ready) return <LoadingBlock label="Loading registration…" />
-  return (
-    <StudentRegisterFormBody emailRequired={emailRequired} phoneRequired={phoneRequired} />
-  )
+  return <StudentRegisterFormBody emailRequired={emailRequired} />
 }
 
-function StudentRegisterFormBody({ emailRequired, phoneRequired }) {
+/**
+ * Short (V2) student sign-up: name, email (OTP), the NxtWave question, the
+ * product when the answer is Yes, and a password. The mobile number, campus,
+ * batch and NIAT ID are asked on first login at /complete-profile, which the
+ * Layout redirect sends the new account to (`profile_completed: false`).
+ */
+function StudentRegisterFormBody({ emailRequired }) {
   const navigate = useNavigate()
   const { refresh } = useAuth()
   const [form, setForm] = useState(INITIAL)
@@ -75,198 +78,130 @@ function StudentRegisterFormBody({ emailRequired, phoneRequired }) {
   const [submitError, setSubmitError] = useState('')
   const [loading, setLoading] = useState(false)
 
-  // Public list — this runs before the student has any session.
+  const isYes = form.is_nxtwave_student === 'yes'
+
+  // Public list (active products, never General). Only needed after "Yes".
   const {
-    data: universityData,
-    loading: universitiesLoading,
-    error: universitiesError,
-    reload: reloadUniversities,
-  } = useAsync((options) => universitiesApi.list(options), {
-    key: queryKeys.universities,
+    data: productData,
+    loading: productsLoading,
+    error: productsError,
+    reload: reloadProducts,
+  } = useAsync((options) => productsApi.list(options), {
+    key: queryKeys.products,
     staleTime: 60_000,
   })
-  // Array-checked rather than `|| []`: a misrouted request answers with the
-  // SPA's own HTML, and rendering options off a string would take the page down.
-  const universities = Array.isArray(universityData) ? universityData : []
-  const noUniversities = !universitiesLoading && !universitiesError && universities.length === 0
+  const products = Array.isArray(productData) ? productData : []
+  const noProducts = !productsLoading && !productsError && products.length === 0
 
-  // Only the chosen university's batches, fetched per campus — never one
-  // combined list filtered here. The result is tagged with the university it
-  // was fetched for: on a switch the hook still holds the previous campus's
-  // batches until the new fetch lands, and those must never be offered.
-  const universityId = form.university_id
-  const {
-    data: batchData,
-    loading: batchesFetching,
-    error: batchesFetchError,
-    reload: reloadBatches,
-  } = useAsync(
-    (options) =>
-      batchesApi.list(universityId, options).then((batches) => ({ universityId, batches })),
-    {
-      key: universityId ? queryKeys.universityBatches(universityId) : null,
-      enabled: !!universityId,
-      staleTime: 30_000,
-    },
-  )
-  const batchesCurrent = !!universityId && batchData?.universityId === universityId
-  const batches = batchesCurrent && Array.isArray(batchData.batches) ? batchData.batches : []
-  const batchesError =
-    universityId && (batchesCurrent || !batchesFetching) ? batchesFetchError : null
-  const batchesLoading =
-    !!universityId && !batchesError && (!batchesCurrent || (batchesFetching && !batchData))
-  const noBatches = batchesCurrent && !batchesLoading && !batchesError && batches.length === 0
-
+  // Email only: no mobile is asked at sign-up, so the phone channel is off.
   const verification = useRegistrationVerification({
     emailRequired,
-    phoneRequired,
+    phoneRequired: false,
     email: form.email,
-    countryCode: form.country_code,
-    mobileNational: form.mobile_national,
+    countryCode: '+91',
+    mobileNational: '',
     onFieldError: (field, message) => setErrors((prev) => ({ ...prev, [field]: message })),
   })
 
-  // The university decides which id the student gives: NIAT ID, or a College
-  // ID for a Non NIAT university. A university with no type is NIAT.
-  const selectedUniversity = universities.find((item) => item.id === form.university_id)
-  const isNonNiat = selectedUniversity?.college_type === COLLEGE_TYPES.NON_NIAT
-
-  const fieldErrors = validateStudentForm(form, { nonNiat: isNonNiat })
-  const canSubmit =
-    verification.bothVerified && !noBatches && Object.keys(fieldErrors).length === 0
-
-  /**
-   * IDs are written in upper case, and the backend matches them exactly when
-   * checking that one is not already taken — so fold the case here rather than
-   * letting "n26k01a0021" register as a second, different student.
-   */
-  const updateNiatId = (event) => {
-    const value = event.target.value.toUpperCase()
-    setForm((current) => ({ ...current, niat_id: value }))
-    setErrors((prev) => ({ ...prev, niat_id: undefined }))
-    setSubmitError('')
-  }
-
-  /**
-   * A new campus invalidates the batch (batches belong to one university) and
-   * the id: the new one may ask for the other kind.
-   */
-  const updateUniversity = (event) => {
-    const value = event.target.value
-    setForm((current) => ({
-      ...current,
-      university_id: value,
-      batch_id: '',
-      niat_id: '',
-      college_id: '',
-    }))
-    setErrors((prev) => ({
-      ...prev,
-      university_id: undefined,
-      batch_id: undefined,
-      niat_id: undefined,
-      college_id: undefined,
-    }))
-    setSubmitError('')
-  }
+  const emailVerified = !emailRequired || verification.emailState === VERIFY.VERIFIED
+  const fieldErrors = validateStudentSignupForm(form)
+  const canSubmit = emailVerified && Object.keys(fieldErrors).length === 0
 
   const update = (key) => (event) => {
     const value = event.target.value
     setForm((current) => ({ ...current, [key]: value }))
     setErrors((prev) => ({ ...prev, [key]: undefined }))
     setSubmitError('')
-    // Editing an identifier drops only ITS OWN verification. Do not touch the
-    // session here: the hook compares the live pair against the bound one on
-    // the next send and resets both channels if the pair actually moved.
-    // Clearing the session id on every keystroke instead wiped the id out from
-    // under an in-flight OTP — verify mobile, start typing while waiting for
-    // the SMS, and the confirm posted an empty session_id — and it silently
-    // dropped the other channel's badge.
+    // A new address needs a new code. The hook re-binds the session on the next send.
     if (key === 'email' && verification.emailState === VERIFY.VERIFIED) {
       verification.resetEmailVerification()
     }
-    if (
-      (key === 'mobile_national' || key === 'country_code') &&
-      verification.phoneState === VERIFY.VERIFIED
-    ) {
-      verification.resetPhoneVerification()
-    }
+  }
+
+  const updateNxtwave = (event) => {
+    const value = event.target.value
+    // "No" puts the student on the General product (backend): drop any pick.
+    setForm((current) => ({
+      ...current,
+      is_nxtwave_student: value,
+      product_id: value === 'yes' ? current.product_id : '',
+    }))
+    setErrors((prev) => ({ ...prev, is_nxtwave_student: undefined, product_id: undefined }))
+    setSubmitError('')
+  }
+
+  /**
+   * The session register/complete needs. With the email channel on it is the
+   * one the OTP was verified against; with it off, open one now with the
+   * email only (register/start never gets a mobile in V2).
+   */
+  const sessionForSubmit = async () => {
+    if (emailRequired) return verification.getSessionId()
+    const { session_id: sessionId } = await authApi.registerStart(
+      registerStartPayload({ email: verification.email }),
+    )
+    return sessionId
   }
 
   const handleSubmit = async (event) => {
     event.preventDefault()
-    const validation = validateStudentForm(form, { nonNiat: isNonNiat })
+    const validation = validateStudentSignupForm(form)
     setErrors(validation)
-    if (!canSubmit || Object.keys(validation).length) return
+    if (!emailVerified) {
+      setErrors((prev) => ({ ...prev, email: 'Verify your email first' }))
+      return
+    }
+    if (Object.keys(validation).length) return
     setLoading(true)
     setSubmitError('')
     try {
-      // Use the id this call returns: a rebind can rotate it, and the state
-      // copy is still the previous value in this tick.
-      const sessionId = await verification.ensureFullSession()
+      const sessionId = await sessionForSubmit()
       const data = await authApi.registerComplete({
         session_id: sessionId,
         first_name: form.first_name.trim(),
         last_name: form.last_name.trim(),
         email: verification.email,
-        university_id: form.university_id,
-        batch_id: form.batch_id,
-        // One id, never both: the backend reads the one this university's type asks for.
-        ...(isNonNiat
-          ? { college_id: form.college_id.trim() }
-          : { niat_id: form.niat_id.trim() }),
-        mobile_number: verification.phoneE164,
         password: form.password,
         confirm_password: form.confirm_password,
+        // Sending this field is what selects the V2 body on the backend.
+        is_nxtwave_student: isYes,
+        ...(isYes ? { product_id: form.product_id } : {}),
       })
       if (data?.csrf_token) setCsrfToken(data.csrf_token)
       await refresh()
-      trackEvent('Student Registered', {
-        collegeType: isNonNiat ? COLLEGE_TYPES.NON_NIAT : COLLEGE_TYPES.NIAT,
-      })
+      trackEvent('Student Registered', { signupVersion: 2, nxtwaveStudent: isYes })
+      // profile_completed is false: Layout sends the student on to /complete-profile.
       navigate(ROLE_HOME.student, { replace: true })
     } catch (err) {
-      // The campus was deleted between loading the form and submitting it.
-      // Drop the stale choice and reload the list so the student picks again
-      // from what still exists.
       const code = authErrorCode(err)
-      if (code === AUTH_ERROR.UNKNOWN_UNIVERSITY) {
-        setForm((current) => ({ ...current, university_id: '', batch_id: '' }))
-        reloadUniversities({ force: true })
+      // The product went away (deleted or turned off): pick again from a fresh list.
+      if (PRODUCT_CODES.includes(code) && code !== AUTH_ERROR.PRODUCT_ID_REQUIRED) {
+        setForm((current) => ({ ...current, product_id: '' }))
+        reloadProducts({ force: true })
       }
-      // The batch was deleted, or is not this university's. Either way the
-      // list on screen is out of date: drop the choice and refetch it.
-      if (code === AUTH_ERROR.UNKNOWN_BATCH || code === AUTH_ERROR.BATCH_UNIVERSITY_MISMATCH) {
-        setForm((current) => ({ ...current, batch_id: '' }))
-        reloadBatches({ force: true })
+      // The verified session is gone: the email has to be verified again.
+      if (
+        code === AUTH_ERROR.NOT_VERIFIED ||
+        code === AUTH_ERROR.SESSION_EXPIRED ||
+        code === AUTH_ERROR.SESSION_NOT_FOUND
+      ) {
+        verification.restartEmailVerification()
       }
-      const field = authErrorField(err)
-      if (field) setErrors((prev) => ({ ...prev, [field]: authErrorMessage(err) }))
-      else setSubmitError(authErrorMessage(err, 'Registration failed. Please try again.'))
+      const field = signupErrorField(err)
+      if (field) setErrors((prev) => ({ ...prev, [field]: signupErrorMessage(err) }))
+      else setSubmitError(signupErrorMessage(err, 'Registration failed. Please try again.'))
     } finally {
       setLoading(false)
     }
   }
 
   const disabledReason = !canSubmit
-    ? noUniversities
-      ? 'Universities are not available yet. Ask an admin to add your campus.'
-      : noBatches
-        ? NO_BATCHES_MESSAGE
-        : !verification.bothVerified
-        ? verifyPrompt(emailRequired, phoneRequired)
+    ? !emailVerified
+      ? 'Verify your email to create your account.'
+      : isYes && noProducts
+        ? 'No products are open for sign-up yet.'
         : 'Fill every required field and match the password rules.'
     : ''
-
-  const mobileField = (
-    <MobileField
-      countryCode={form.country_code}
-      mobileNational={form.mobile_national}
-      onChange={update}
-      error={errors.mobile_national}
-      locked={verification.phoneState === VERIFY.VERIFIED}
-    />
-  )
 
   const emailField = (
     <Input
@@ -286,31 +221,31 @@ function StudentRegisterFormBody({ emailRequired, phoneRequired }) {
     <form className="stack-md" onSubmit={handleSubmit} noValidate>
       {submitError && <Alert variant="danger">{submitError}</Alert>}
 
-      {/* Each channel switched on verifies independently and must be green
-          before submit; a channel switched off is collected, never verified. */}
-      {phoneRequired ? (
-        <OtpRow
-          label="Mobile"
-          state={verification.phoneState}
-          code={verification.phoneCode}
-          error={verification.phoneError}
-          cooldown={verification.phoneCooldown}
-          canStart={verification.phoneReady}
-          onCodeChange={verification.setPhoneCode}
-          sentTo={verification.phoneE164}
-          onVerify={verification.sendPhoneOtp}
-          onConfirm={verification.confirmPhoneOtp}
-          onResend={verification.sendPhoneOtp}
-          extra={mobileField}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Input
+          label="First name"
+          required
+          autoComplete="given-name"
+          maxLength={50}
+          value={form.first_name}
+          onChange={update('first_name')}
+          error={errors.first_name}
         />
-      ) : (
-        mobileField
-      )}
-      <div id={RECAPTCHA_CONTAINER_ID} />
+        <Input
+          label="Last name"
+          required
+          autoComplete="family-name"
+          maxLength={50}
+          value={form.last_name}
+          onChange={update('last_name')}
+          error={errors.last_name}
+        />
+      </div>
 
       {emailRequired ? (
         <OtpRow
           label="Email"
+          verifyLabel="Send OTP"
           state={verification.emailState}
           code={verification.emailCode}
           error={verification.emailError}
@@ -327,127 +262,72 @@ function StudentRegisterFormBody({ emailRequired, phoneRequired }) {
         emailField
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Input
-          label="First name"
-          required
-          autoComplete="given-name"
-          value={form.first_name}
-          onChange={update('first_name')}
-          error={errors.first_name}
-        />
-        <Input
-          label="Last name"
-          required
-          autoComplete="family-name"
-          value={form.last_name}
-          onChange={update('last_name')}
-          error={errors.last_name}
-        />
-      </div>
-
-      {/* Chosen from the catalogue, never typed: the value posted is the id and
-          the label is whatever the backend composed for it. */}
-      <Select
-        label="University name"
-        required
-        value={form.university_id}
-        onChange={updateUniversity}
-        error={errors.university_id}
-        disabled={universitiesLoading || noUniversities}
-        hint={
-          noUniversities
-            ? 'Universities are not available yet. Ask an admin to add your campus.'
-            : undefined
-        }
-      >
-        <option value="" disabled>
-          {universitiesLoading ? 'Loading universities…' : 'Select university'}
-        </option>
-        {universities.map((university) => (
-          <option key={university.id} value={university.id}>
-            {university.display_label}
-          </option>
-        ))}
-      </Select>
-      {universitiesError && (
-        <Alert variant="warning">
-          The university list could not be loaded.{' '}
-          <button
-            type="button"
-            className="link-btn"
-            onClick={() => reloadUniversities({ force: true })}
-          >
-            Try again
-          </button>
-        </Alert>
-      )}
-
-      {/* Disabled until a university is chosen, and filled only from that
-          university's batch list. */}
-      <Select
-        label="Batch"
-        required
-        value={form.batch_id}
-        onChange={update('batch_id')}
-        error={errors.batch_id || (noBatches ? NO_BATCHES_MESSAGE : undefined)}
-        disabled={!universityId || batchesLoading || !!batchesError || noBatches}
-      >
-        <option value="" disabled>
-          {!universityId
-            ? 'Select a university first'
-            : batchesLoading
-              ? 'Loading batches…'
-              : noBatches
-                ? 'No batches available'
-                : 'Select batch'}
-        </option>
-        {batches.map((batch) => (
-          <option key={batch.id} value={batch.id}>
-            {batch.name}
-          </option>
-        ))}
-      </Select>
-      {batchesError && (
-        <Alert variant="warning">
-          The batch list could not be loaded.{' '}
-          <button type="button" className="link-btn" onClick={() => reloadBatches({ force: true })}>
-            Try again
-          </button>
-        </Alert>
-      )}
-      {isNonNiat ? (
-        // Plain text from the college: no N… pattern and no verified line.
-        <Input
-          id="college-id"
-          label="College ID"
-          required
-          value={form.college_id}
-          onChange={update('college_id')}
-          error={errors.college_id}
-          maxLength={COLLEGE_ID_MAX_LENGTH}
-          autoComplete="off"
-          spellCheck={false}
-          hint="The ID issued by your college."
-        />
-      ) : (
-        <div>
-          <Input
-            id="niat-id"
-            label="NIAT ID"
-            required
-            value={form.niat_id}
-            onChange={updateNiatId}
-            error={errors.niat_id}
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={NIAT_ID_SAMPLE}
-            aria-describedby="niat-id-format"
-          />
-          <p id="niat-id-format" className="mt-1 text-[12.5px] text-muted">
-            For example: <span className={MONO}>{NIAT_ID_SAMPLE}</span>
-          </p>
+      <fieldset className="field" aria-describedby={errors.is_nxtwave_student ? 'nxtwave-error' : undefined}>
+        <legend className="label">
+          Are you associated with a NxtWave product?
+          <span className="req">*</span>
+        </legend>
+        <div className="flex flex-wrap gap-3">
+          {[
+            { value: 'yes', label: 'Yes' },
+            { value: 'no', label: 'No' },
+          ].map((option) => (
+            <label
+              key={option.value}
+              className={`flex min-h-11 min-w-[6.5rem] cursor-pointer items-center gap-2.5 rounded-drop border px-4 py-2 text-[14px] ${
+                form.is_nxtwave_student === option.value
+                  ? 'border-volt-edge bg-volt-tint font-semibold'
+                  : 'border-hairline'
+              }`}
+            >
+              <input
+                type="radio"
+                name="is_nxtwave_student"
+                value={option.value}
+                checked={form.is_nxtwave_student === option.value}
+                onChange={updateNxtwave}
+                className="size-4 accent-volt"
+              />
+              {option.label}
+            </label>
+          ))}
         </div>
+        {errors.is_nxtwave_student && (
+          <span id="nxtwave-error" className="field__error">
+            {errors.is_nxtwave_student}
+          </span>
+        )}
+      </fieldset>
+
+      {isYes && (
+        <>
+          <Select
+            label="Select your product"
+            required
+            value={form.product_id}
+            onChange={update('product_id')}
+            error={errors.product_id}
+            disabled={productsLoading || noProducts}
+            hint={noProducts ? 'No products are open for sign-up yet.' : undefined}
+          >
+            <option value="" disabled>
+              {productsLoading ? 'Loading products…' : 'Select your product'}
+            </option>
+            {products.map((product) => (
+              <option key={product.id} value={product.id}>
+                {product.name}
+              </option>
+            ))}
+          </Select>
+          {productsError && (
+            <Alert variant="warning">
+              The product list could not be loaded.{' '}
+              <button type="button" className="link-btn" onClick={() => reloadProducts({ force: true })}>
+                Try again
+              </button>
+            </Alert>
+          )}
+        </>
       )}
 
       <PasswordFields
