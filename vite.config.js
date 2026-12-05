@@ -32,6 +32,7 @@ const proxyPrefixes = [
   '/ai-evaluation-prompts',
   '/themes',
   '/universities',
+  '/products',
 ]
 
 function apiProxy(target) {
