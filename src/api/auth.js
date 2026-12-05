@@ -65,6 +65,21 @@ export const authApi = {
   profileComplete: (payload) => api.post('/auth/profile/complete', payload),
 
   /**
+   * First login after the short (V2) student sign-up: `{ mobile_number }`, the
+   * portal linked mobile. Answers `{ session_id, mobile_number,
+   * mobile_verification_required, product_category }`. Then Firebase Phone Auth
+   * and verify-phone-token, unless mobile_verification_required is false.
+   * 409 MOBILE_TAKEN.
+   */
+  studentProfileStart: (payload) => api.post('/auth/student-profile/start', payload),
+
+  /**
+   * `{ session_id, mobile_number }`, plus `university_id`, `batch_id` and
+   * `niat_id` for a NIAT-product student. Answers the updated profile.
+   */
+  studentProfileComplete: (payload) => api.post('/auth/student-profile/complete', payload),
+
+  /**
    * Public: which channels need an OTP right now, per group — `student`,
    * `evaluator` and `application_access`, each
    * `{ email_verification_enabled, mobile_verification_enabled }`. A channel

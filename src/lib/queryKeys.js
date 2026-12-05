@@ -17,12 +17,16 @@ export const queryKeys = {
   registrationConfig: 'auth:registration-config',
   /** One university's batches; there is deliberately no all-batches key. */
   universityBatches: (universityId) => `batches:university:${universityId}`,
+  /** Public sign-up list (active, never General). */
+  products: 'products:list',
+  /** Every product, for admin screens. */
+  productsAdmin: 'products:admin',
   evaluationRequirements: 'evaluation-requirements:list',
   acceptedVideoTypes: 'submissions:accepted-video-types',
   adminUsers: 'admin:users',
   /** One page of Student Management; never shares the full-list key above. */
-  adminStudentsPage: (page, q = '', universityId = '') =>
-    `admin:users:students:${universityId || 'all'}:${page}:${q}`,
+  adminStudentsPage: (page, q = '', universityId = '', productId = '') =>
+    `admin:users:students:${universityId || 'all'}:${productId || 'all'}:${page}:${q}`,
   adminEvaluators: 'admin:evaluators',
   adminPendingEvaluators: 'admin:pending-evaluators',
   adminOverview: 'admin:overview',
