@@ -16,7 +16,7 @@ These steps check the new student sign-up, the "Complete your profile" popup and
 
 | ID | Area | Steps | Expected result |
 |---|---|---|---|
-| SU-01 | Field order | Open `/register`. | Fields appear in this order: Email (with a **Verify** button), First name and Last name, "Are you associated with a NxtWave product?", the product (only after Yes), then Password and Confirm password. |
+| SU-01 | Field order | Open `/register`. | Fields appear in this order: First name and Last name, Email (with a **Verify** button), "Are you associated with a NxtWave product?", the product (only after Yes), then Password and Confirm password. |
 | SU-02 | Verify button | Type `qa@example` in Email. Then add `.com`. | **Verify** is greyed out for `qa@example`. It becomes clickable for `qa@example.com`. |
 | SU-03 | Send code | Type a new email. Click **Verify**. | A 6-box code area opens under the email. It shows "Code sent to ...", a **Confirm** button and "Resend in 60s" counting down. |
 | SU-04 | Resend | Wait for the countdown to reach 0. Click **Resend code**. | A new code is sent and the countdown starts again from 60. Only the newest code works. |
@@ -35,7 +35,7 @@ These steps check the new student sign-up, the "Complete your profile" popup and
 | ID | Area | Steps | Expected result |
 |---|---|---|---|
 | SU-20 | Create account locked | Fill everything except email verification. | **Create account** is greyed out. Under it: "Verify your email to continue." |
-| SU-21 | Missing field message | Verify the email, then leave First name empty. | Button greyed out. Under it: "Enter your first name." Fill it, and the message moves to the next missing item (last name, Yes/No, product, password, matching passwords). |
+| SU-21 | Missing field message | Verify the email, then leave First name empty. | Button greyed out. Under it: "Enter your first name." Fill it, and the message moves to the next missing item, in the order of the form (last name, email, email verification, Yes/No, product, password, matching passwords). On an empty form the first message is "Enter your first name." |
 | SU-22 | Yes shows product | Choose **Yes**. | A "Select your product" dropdown appears with the active products. "General" is **not** in the list. |
 | SU-23 | No hides product | Choose **Yes**, pick a product, then choose **No**. | The product dropdown disappears. |
 | SU-24 | Sign up with Yes (NIAT) | Verify the email, fill names, choose **Yes**, pick a NIAT product, set the password `secret123` in both boxes. Click **Create account**. | The account is created and the "Complete your profile" popup opens with the NIAT product name at the top. |

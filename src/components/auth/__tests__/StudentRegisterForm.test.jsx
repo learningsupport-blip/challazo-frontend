@@ -103,11 +103,16 @@ beforeEach(() => {
 })
 
 describe('StudentRegisterForm: email verification', () => {
-  it('puts the email first, before the name fields', () => {
+  it('puts the name fields first, then the email, then the NxtWave question', () => {
     renderForm()
-    const email = emailInput()
+    const follows = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
     const firstName = screen.getByLabelText(/^First name/)
-    expect(email.compareDocumentPosition(firstName) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const lastName = screen.getByLabelText(/^Last name/)
+    const email = emailInput()
+    const yes = screen.getByRole('radio', { name: 'Yes' })
+    expect(follows(firstName, lastName)).toBe(true)
+    expect(follows(lastName, email)).toBe(true)
+    expect(follows(email, yes)).toBe(true)
   })
 
   it('keeps Verify disabled for an invalid email and enables it for a valid one', async () => {
@@ -204,9 +209,11 @@ describe('StudentRegisterForm: the rest of the form', () => {
   it('keeps Create account disabled until the email is verified and every field is valid', async () => {
     const user = renderForm()
     expect(createButton()).toBeDisabled()
-    expect(screen.getByText('Enter a valid email to continue.')).toBeInTheDocument()
+    // The message follows the form's order: names come before the email.
+    expect(screen.getByText('Enter your first name.')).toBeInTheDocument()
 
     await fillDetails(user, { nxtwave: 'No' })
+    expect(screen.getByText('Enter a valid email to continue.')).toBeInTheDocument()
     await user.type(emailInput(), 'asha@example.com')
     expect(createButton()).toBeDisabled()
     expect(screen.getByText('Verify your email to continue.')).toBeInTheDocument()

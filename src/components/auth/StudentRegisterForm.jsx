@@ -58,10 +58,10 @@ const signupErrorMessage = (err, fallback) =>
  * time in the order of the form; '' when nothing does.
  */
 function missingStep({ emailVerified, emailValid, fieldErrors, noProducts }) {
-  if (!emailValid) return 'Enter a valid email to continue.'
-  if (!emailVerified) return 'Verify your email to continue.'
   if (fieldErrors.first_name) return 'Enter your first name.'
   if (fieldErrors.last_name) return 'Enter your last name.'
+  if (!emailValid) return 'Enter a valid email to continue.'
+  if (!emailVerified) return 'Verify your email to continue.'
   if (fieldErrors.is_nxtwave_student) return 'Answer whether you are with a NxtWave product.'
   if (fieldErrors.product_id) {
     return noProducts ? 'No products are open for sign-up yet.' : 'Select your product.'
@@ -72,8 +72,8 @@ function missingStep({ emailVerified, emailValid, fieldErrors, noProducts }) {
 }
 
 /**
- * Short (V2) student sign-up: email (always OTP-verified, whatever the
- * config's student email toggle says), name, the NxtWave question, the product
+ * Short (V2) student sign-up: name, email (always OTP-verified, whatever the
+ * config's student email toggle says), the NxtWave question, the product
  * when the answer is Yes, and a password. The mobile number, campus, batch and
  * NIAT ID are asked on first login at /complete-profile, which the Layout
  * redirect sends the new account to (`profile_completed: false`).
@@ -227,23 +227,6 @@ export default function StudentRegisterForm() {
     <form className="stack-md" onSubmit={handleSubmit} noValidate>
       {submitError && <Alert variant="danger">{submitError}</Alert>}
 
-      <OtpRow
-        label="Email"
-        state={verification.emailState}
-        code={verification.emailCode}
-        error={verification.emailError}
-        cooldown={verification.emailCooldown}
-        canStart={verification.emailReady}
-        onCodeChange={verification.setEmailCode}
-        sentTo={verification.email}
-        onVerify={verification.sendEmailOtp}
-        onConfirm={verification.confirmEmailOtp}
-        onResend={verification.sendEmailOtp}
-        confirmLabel="Confirm"
-        onChangeValue={changeEmail}
-        extra={emailField}
-      />
-
       <div className="grid gap-3 sm:grid-cols-2">
         <Input
           label="First name"
@@ -264,6 +247,23 @@ export default function StudentRegisterForm() {
           error={errors.last_name}
         />
       </div>
+
+      <OtpRow
+        label="Email"
+        state={verification.emailState}
+        code={verification.emailCode}
+        error={verification.emailError}
+        cooldown={verification.emailCooldown}
+        canStart={verification.emailReady}
+        onCodeChange={verification.setEmailCode}
+        sentTo={verification.email}
+        onVerify={verification.sendEmailOtp}
+        onConfirm={verification.confirmEmailOtp}
+        onResend={verification.sendEmailOtp}
+        confirmLabel="Confirm"
+        onChangeValue={changeEmail}
+        extra={emailField}
+      />
 
       <fieldset className="field" aria-describedby={errors.is_nxtwave_student ? 'nxtwave-error' : undefined}>
         <legend className="label">
