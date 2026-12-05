@@ -30,6 +30,7 @@ export default function OtpRow({
   extra,
   sentTo,
   autoSent = false,
+  verifyLabel = 'Verify',
 }) {
   const showOtp =
     state === VERIFY.AWAITING ||
@@ -54,7 +55,7 @@ export default function OtpRow({
             disabled={state === VERIFY.SENDING || state === VERIFY.VERIFYING || !canStart}
             onClick={onVerify}
           >
-            Verify
+            {verifyLabel}
           </Button>
         )}
       </div>

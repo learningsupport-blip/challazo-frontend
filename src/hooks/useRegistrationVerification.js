@@ -394,7 +394,8 @@ export function useRegistrationVerification({
         }
         return
       }
-      if (code === AUTH_ERROR.PHONE_TAKEN) {
+      // MOBILE_TAKEN is the student first-login profile's name for the same thing.
+      if (code === AUTH_ERROR.PHONE_TAKEN || code === AUTH_ERROR.MOBILE_TAKEN) {
         fieldErrorRef.current?.('mobile_national', authErrorMessage(err))
         setPhoneState(IDLE)
         return

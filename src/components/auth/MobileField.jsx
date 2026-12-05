@@ -4,11 +4,19 @@ import { MOBILE_COUNTRY_CODES } from '../../utils/constants'
  * Dialling code + national number, locked once the number is verified. Paired
  * with an OtpRow, which supplies the Verify button beside it.
  */
-export default function MobileField({ countryCode, mobileNational, onChange, error, locked }) {
+export default function MobileField({
+  countryCode,
+  mobileNational,
+  onChange,
+  error,
+  locked,
+  label = 'Mobile number',
+  id,
+}) {
   return (
     <div className="field">
-      <label className="label">
-        Mobile number
+      <label className="label" htmlFor={id}>
+        {label}
         <span className="req">*</span>
       </label>
       <div className="flex gap-2">
@@ -26,6 +34,7 @@ export default function MobileField({ countryCode, mobileNational, onChange, err
           ))}
         </select>
         <input
+          id={id}
           className={`input ${error ? 'input--error' : ''}`}
           inputMode="tel"
           autoComplete="tel-national"
