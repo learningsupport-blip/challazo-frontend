@@ -182,6 +182,24 @@ export function useRegistrationVerification({
     resetEmailVerification()
   }
 
+  /**
+   * Drop the registration session and every check on it, so the next Verify
+   * opens a new one. Needed when the user unlocks a verified email to change
+   * it: re-entering the same address would otherwise land on the old,
+   * still-verified session and send-otp answers ALREADY_VERIFIED.
+   */
+  const forgetSession = () => {
+    sessionIdRef.current = ''
+    setSessionId('')
+    setSessionEmail('')
+    setSessionPhone('')
+    setEmailCooldown(0)
+    resetEmailVerification()
+    confirmationRef.current = null
+    setPhoneCooldown(0)
+    resetPhoneVerification()
+  }
+
   const restartPhoneVerification = () => {
     setSessionPhone('')
     confirmationRef.current = null
@@ -489,5 +507,6 @@ export function useRegistrationVerification({
     restartPhoneVerification,
 
     ensureFullSession,
+    forgetSession,
   }
 }
