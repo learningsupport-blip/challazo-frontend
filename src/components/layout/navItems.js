@@ -70,6 +70,13 @@ const ADMIN_NAV = [
         icon: 'calendar',
         permission: PERMISSIONS.BATCH_MANAGEMENT,
       },
+      // Products students pick at sign-up.
+      {
+        to: '/admin/products',
+        label: 'Product Management',
+        icon: 'gift',
+        permission: PERMISSIONS.PRODUCT_MANAGEMENT,
+      },
     ],
   },
   {

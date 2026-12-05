@@ -62,6 +62,7 @@ const AdminHackathonSubmissionsPage = lazy(
 const ThemesPage = lazy(() => import('./pages/admin/ThemesPage'))
 const UniversitiesPage = lazy(() => import('./pages/admin/UniversitiesPage'))
 const BatchesPage = lazy(() => import('./pages/admin/BatchesPage'))
+const ProductsPage = lazy(() => import('./pages/admin/ProductsPage'))
 const AiPromptsPage = lazy(() => import('./pages/admin/AiPromptsPage'))
 const ApplicationSettingsPage = lazy(() => import('./pages/admin/ApplicationSettingsPage'))
 const AnalysisPage = lazy(() => import('./pages/admin/analysis/AnalysisPage'))
@@ -135,6 +136,9 @@ function adminShellRoutes(base) {
       </Route>
       <Route element={<AdminRoute permission={PERMISSIONS.BATCH_MANAGEMENT} />}>
         <Route path={`${base}/batches`} element={<BatchesPage />} />
+      </Route>
+      <Route element={<AdminRoute permission={PERMISSIONS.PRODUCT_MANAGEMENT} />}>
+        <Route path={`${base}/products`} element={<ProductsPage />} />
       </Route>
       <Route element={<AdminRoute permission={PERMISSIONS.VIDEO_ANALYSIS} />}>
         <Route path={`${base}/ai-prompts`} element={<AiPromptsPage />} />
