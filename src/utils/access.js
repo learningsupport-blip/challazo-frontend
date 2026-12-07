@@ -146,8 +146,10 @@ export function userPermissions(user) {
   return []
 }
 
+/** `key` may also be a list: true when the user has any one of them. */
 export function hasPermission(user, key) {
-  return userPermissions(user).includes(key)
+  const allowed = userPermissions(user)
+  return Array.isArray(key) ? key.some((one) => allowed.includes(one)) : allowed.includes(key)
 }
 
 /**

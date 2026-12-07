@@ -62,6 +62,7 @@ const AdminHackathonSubmissionsPage = lazy(
 const ThemesPage = lazy(() => import('./pages/admin/ThemesPage'))
 const UniversitiesPage = lazy(() => import('./pages/admin/UniversitiesPage'))
 const BatchesPage = lazy(() => import('./pages/admin/BatchesPage'))
+const CampusesPage = lazy(() => import('./pages/admin/CampusesPage'))
 const ProductsPage = lazy(() => import('./pages/admin/ProductsPage'))
 const AiPromptsPage = lazy(() => import('./pages/admin/AiPromptsPage'))
 const ApplicationSettingsPage = lazy(() => import('./pages/admin/ApplicationSettingsPage'))
@@ -136,6 +137,16 @@ function adminShellRoutes(base) {
       </Route>
       <Route element={<AdminRoute permission={PERMISSIONS.BATCH_MANAGEMENT} />}>
         <Route path={`${base}/batches`} element={<BatchesPage />} />
+      </Route>
+      {/* Either key opens it; each tab checks its own. */}
+      <Route
+        element={
+          <AdminRoute
+            permission={[PERMISSIONS.UNIVERSITY_MANAGEMENT, PERMISSIONS.BATCH_MANAGEMENT]}
+          />
+        }
+      >
+        <Route path={`${base}/niat-campuses`} element={<CampusesPage />} />
       </Route>
       <Route element={<AdminRoute permission={PERMISSIONS.PRODUCT_MANAGEMENT} />}>
         <Route path={`${base}/products`} element={<ProductsPage />} />
