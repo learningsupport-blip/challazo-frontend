@@ -1,36 +1,33 @@
 import { useState } from 'react'
-import { universitiesApi } from '../../api/universities'
-import { useAsync } from '../../hooks/useAsync'
-import { invalidateQueries } from '../../lib/queryCache'
-import { queryKeys } from '../../lib/queryKeys'
-import { WRAP_APP } from '../../components/drop/theme'
-import PageHeader from '../../components/layout/PageHeader'
-import Alert from '../../components/ui/Alert'
-import Button from '../../components/ui/Button'
-import Card, { CardBody } from '../../components/ui/Card'
-import EmptyState from '../../components/ui/EmptyState'
-import Icon from '../../components/ui/Icon'
-import Input, { Select } from '../../components/ui/Input'
-import Modal from '../../components/ui/Modal'
-import { LoadingBlock } from '../../components/ui/Spinner'
-import { COLLEGE_TYPES } from '../../utils/constants'
-import { formatCount } from '../../utils/format'
-import { MAX_STUDENT_COUNT, parseStudentCount } from '../../utils/validators'
+import { universitiesApi } from '../../../api/universities'
+import { useAsync } from '../../../hooks/useAsync'
+import { invalidateQueries } from '../../../lib/queryCache'
+import { queryKeys } from '../../../lib/queryKeys'
+import Alert from '../../../components/ui/Alert'
+import Button from '../../../components/ui/Button'
+import Card, { CardBody } from '../../../components/ui/Card'
+import EmptyState from '../../../components/ui/EmptyState'
+import Icon from '../../../components/ui/Icon'
+import Input from '../../../components/ui/Input'
+import Modal from '../../../components/ui/Modal'
+import { LoadingBlock } from '../../../components/ui/Spinner'
+import { matchesSearch } from './matchesSearch'
+import SearchBox from './SearchBox'
 
-const EMPTY_FORM = { name: '', location: '', college_type: COLLEGE_TYPES.NIAT, total_students: '' }
+const EMPTY_FORM = { name: '', location: '' }
 
 /**
- * Campus catalogue behind the student register form.
+ * Campus catalogue behind student registration: name and location only.
  *
- * Students pick from this list rather than typing a university, so a campus
- * missing here is a campus nobody can register under — hence the empty state
- * says so plainly. Reads share the register form's cache key, and every write
- * forces a refetch so a rename shows up straight away instead of after the
- * cache goes stale.
+ * College type and headcount are no longer asked here. The API defaults a new
+ * university to NIAT, and an edit that leaves them out keeps whatever an older
+ * university already has. Batches carry their own strength.
  *
- * Written without try/finally so the React Compiler can memoise the table.
+ * Reads share the register form's cache key, and every write forces a refetch
+ * so a rename shows up straight away. Written without try/finally so the React
+ * Compiler can memoise the table.
  */
-export default function UniversitiesPage() {
+export default function UniversitiesSection() {
   const { data, loading, error, reload } = useAsync(
     (options) => universitiesApi.list(options),
     { key: queryKeys.universities, staleTime: 30_000 },
@@ -42,7 +39,12 @@ export default function UniversitiesPage() {
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(null)
 
+  const [query, setQuery] = useState('')
+
   const universities = Array.isArray(data) ? data : []
+  const shown = universities.filter((university) =>
+    matchesSearch(query, university.name, university.location, university.display_label),
+  )
 
   const openCreate = () => {
     setEditing({})
@@ -52,17 +54,7 @@ export default function UniversitiesPage() {
 
   const openEdit = (university) => {
     setEditing(university)
-    setForm({
-      name: university.name || '',
-      location: university.location || '',
-      // A university saved before college types existed is NIAT.
-      college_type: university.college_type || COLLEGE_TYPES.NIAT,
-      // Null on universities saved before headcounts existed.
-      total_students:
-        university.total_students === null || university.total_students === undefined
-          ? ''
-          : String(university.total_students),
-    })
+    setForm({ name: university.name || '', location: university.location || '' })
     setFormError('')
   }
 
@@ -78,23 +70,10 @@ export default function UniversitiesPage() {
       return
     }
 
-    const collegeType = form.college_type || COLLEGE_TYPES.NIAT
-    const isNiat = collegeType === COLLEGE_TYPES.NIAT
-    const totalStudents = isNiat ? parseStudentCount(form.total_students) : null
-    if (isNiat && totalStudents === null) {
-      setFormError(
-        `Total students must be a whole number from 1 to ${formatCount(MAX_STUDENT_COUNT)}.`,
-      )
-      return
-    }
-
     setSaving(true)
     setFormError('')
 
-    // The API takes a headcount only for NIAT and rejects one for Non NIAT
-    // (switching to Non NIAT clears the stored count on its own).
-    const payload = { name, location, college_type: collegeType }
-    if (isNiat) payload.total_students = totalStudents
+    const payload = { name, location }
     const saved = await (editing?.id
       ? universitiesApi.update(editing.id, payload)
       : universitiesApi.create(payload)
@@ -129,22 +108,23 @@ export default function UniversitiesPage() {
     if (!done) return
 
     // The backend deletes the university's batches with it.
-    invalidateQueries(queryKeys.universityBatches(deleting.id))
+    invalidateQueries('batches')
     setDeleting(null)
     reload({ force: true })
   }
 
+  const addButton = (
+    <Button variant="accent" onClick={openCreate} leftIcon={<Icon name="plus" size={17} />}>
+      Add university
+    </Button>
+  )
+
   return (
-    <div className={`${WRAP_APP} py-7 md:py-10`}>
-      <PageHeader
-        title="University Management"
-        description="Campuses students choose from when they register."
-        actions={
-          <Button variant="accent" onClick={openCreate} leftIcon={<Icon name="plus" size={17} />}>
-            Add university
-          </Button>
-        }
-      />
+    <section aria-label="Universities">
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <SearchBox label="Search universities" value={query} onChange={setQuery} />
+        {addButton}
+      </div>
 
       {error && (
         <div className="mb-6">
@@ -156,6 +136,16 @@ export default function UniversitiesPage() {
 
       {loading && !data ? (
         <LoadingBlock label="Loading universities…" />
+      ) : universities.length && !shown.length ? (
+        <Card>
+          <CardBody>
+            <EmptyState
+              icon="search"
+              title="No matching universities"
+              description={`No university name or location matches “${query.trim()}”.`}
+            />
+          </CardBody>
+        </Card>
       ) : universities.length ? (
         <div className="table-wrap">
           <table className="table">
@@ -163,13 +153,11 @@ export default function UniversitiesPage() {
               <tr>
                 <th>Name</th>
                 <th>Location</th>
-                <th>College type</th>
-                <th>Total students</th>
                 <th aria-label="Actions" />
               </tr>
             </thead>
             <tbody>
-              {universities.map((university) => (
+              {shown.map((university) => (
                 <tr key={university.id}>
                   <td>
                     <div style={{ fontWeight: 600 }}>{university.name}</div>
@@ -177,12 +165,6 @@ export default function UniversitiesPage() {
                     <div className="text-xs text-muted">{university.display_label}</div>
                   </td>
                   <td>{university.location}</td>
-                  <td>{university.college_type || COLLEGE_TYPES.NIAT}</td>
-                  <td>
-                    {(university.college_type || COLLEGE_TYPES.NIAT) === COLLEGE_TYPES.NIAT
-                      ? formatCount(university.total_students)
-                      : '—'}
-                  </td>
                   <td style={{ textAlign: 'right' }}>
                     <div className="row" style={{ justifyContent: 'flex-end', gap: 6 }}>
                       <button
@@ -218,11 +200,7 @@ export default function UniversitiesPage() {
               icon="university"
               title="No universities yet"
               description="No universities yet. Add one so students can register."
-              action={
-                <Button variant="accent" onClick={openCreate} leftIcon={<Icon name="plus" size={17} />}>
-                  Add university
-                </Button>
-              }
+              action={addButton}
             />
           </CardBody>
         </Card>
@@ -264,35 +242,6 @@ export default function UniversitiesPage() {
             hint="City or campus, e.g. Hyderabad."
             placeholder="Hyderabad"
           />
-          <Select
-            label="College type"
-            required
-            value={form.college_type}
-            onChange={(event) =>
-              setForm((current) => ({ ...current, college_type: event.target.value }))
-            }
-            hint="NIAT students enter a NIAT ID. Non NIAT students enter a College ID."
-          >
-            <option value={COLLEGE_TYPES.NIAT}>NIAT</option>
-            <option value={COLLEGE_TYPES.NON_NIAT}>Non NIAT</option>
-          </Select>
-          {form.college_type === COLLEGE_TYPES.NIAT && (
-            <Input
-              label="Total students"
-              required
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={MAX_STUDENT_COUNT}
-              step={1}
-              value={form.total_students}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, total_students: event.target.value }))
-              }
-              hint="Students on this campus, from 1 to 10,00,000."
-              placeholder="1200"
-            />
-          )}
         </div>
       </Modal>
 
@@ -320,6 +269,6 @@ export default function UniversitiesPage() {
           </p>
         </div>
       </Modal>
-    </div>
+    </section>
   )
 }

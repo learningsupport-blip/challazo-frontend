@@ -56,19 +56,14 @@ const ADMIN_NAV = [
         icon: 'shield',
         permission: PERMISSIONS.EVALUATOR_MANAGEMENT,
       },
-      // Campuses students pick from at registration — kept beside the people
-      // pages because an unlisted campus blocks their sign-up.
+      // Campuses and batches students pick from — kept beside the people pages
+      // because an unlisted campus blocks their sign-up. Either key shows it;
+      // the page shows only the tabs the user may open.
       {
-        to: '/admin/universities',
-        label: 'University Management',
+        to: '/admin/niat-campuses',
+        label: 'NIAT Campus Management',
         icon: 'university',
-        permission: PERMISSIONS.UNIVERSITY_MANAGEMENT,
-      },
-      {
-        to: '/admin/batches',
-        label: 'Batch Management',
-        icon: 'calendar',
-        permission: PERMISSIONS.BATCH_MANAGEMENT,
+        permission: [PERMISSIONS.UNIVERSITY_MANAGEMENT, PERMISSIONS.BATCH_MANAGEMENT],
       },
       // Products students pick at sign-up.
       {
@@ -127,11 +122,16 @@ export function navFor(user) {
   if (!user) return []
   if (!isAdminRole(user.role)) return NAV_BY_ROLE[user.role] || []
   const allowed = userPermissions(user)
+  // A list of keys means any one of them.
+  const can = (permission) =>
+    Array.isArray(permission)
+      ? permission.some((key) => allowed.includes(key))
+      : allowed.includes(permission)
   const rehome = (item) => ({ ...item, to: adminPath(item.to, user) })
   return ADMIN_NAV.flatMap((item) => {
-    if (!item.children) return allowed.includes(item.permission) ? [rehome(item)] : []
+    if (!item.children) return can(item.permission) ? [rehome(item)] : []
     const children = item.children
-      .filter((child) => allowed.includes(child.permission))
+      .filter((child) => can(child.permission))
       .map(rehome)
     return children.length ? [{ ...item, children }] : []
   })

@@ -269,7 +269,7 @@ export default function HackathonVisibilityPanel({ hackathonId }) {
           groups={universityGroups}
           isChecked={(id) => form.allUniversities || form.universityIds.has(id)}
           onToggle={(id) => change(toggleUniversity(form, id, universities, batches))}
-          empty="No universities yet. Add them in University Management."
+          empty="No universities yet. Add them in NIAT Campus Management."
           disabled={saving}
         />
         <SelectionCard
@@ -283,7 +283,7 @@ export default function HackathonVisibilityPanel({ hackathonId }) {
           onToggle={(id) => change(toggleBatch(form, id, batches))}
           empty={
             form.allUniversities
-              ? 'No batches yet. Add them in Batch Management.'
+              ? 'No batches yet. Add them in NIAT Campus Management.'
               : 'Select a university to see its batches.'
           }
           disabled={saving}

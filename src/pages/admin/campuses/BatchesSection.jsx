@@ -1,38 +1,41 @@
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { authErrorCode } from '../../api/authErrors'
-import { batchesApi, universitiesApi } from '../../api/universities'
-import { useAsync } from '../../hooks/useAsync'
-import { queryKeys } from '../../lib/queryKeys'
-import { WRAP_APP } from '../../components/drop/theme'
-import PageHeader from '../../components/layout/PageHeader'
-import Alert from '../../components/ui/Alert'
-import Button from '../../components/ui/Button'
-import Card, { CardBody } from '../../components/ui/Card'
-import EmptyState from '../../components/ui/EmptyState'
-import Icon from '../../components/ui/Icon'
-import Input, { Select } from '../../components/ui/Input'
-import Modal from '../../components/ui/Modal'
-import { LoadingBlock } from '../../components/ui/Spinner'
-import { formatCount } from '../../utils/format'
-import { MAX_STUDENT_COUNT, parseStudentCount } from '../../utils/validators'
+import { authErrorCode } from '../../../api/authErrors'
+import { batchesApi, universitiesApi } from '../../../api/universities'
+import { useAsync } from '../../../hooks/useAsync'
+import { invalidateQueries } from '../../../lib/queryCache'
+import { queryKeys } from '../../../lib/queryKeys'
+import Alert from '../../../components/ui/Alert'
+import Button from '../../../components/ui/Button'
+import Card, { CardBody } from '../../../components/ui/Card'
+import EmptyState from '../../../components/ui/EmptyState'
+import Icon from '../../../components/ui/Icon'
+import Input, { Select } from '../../../components/ui/Input'
+import Modal from '../../../components/ui/Modal'
+import { LoadingBlock } from '../../../components/ui/Spinner'
+import { matchesSearch } from './matchesSearch'
+import SearchBox from './SearchBox'
+import { formatCount } from '../../../utils/format'
+import { MAX_STUDENT_COUNT, parseStudentCount } from '../../../utils/validators'
 
 const countText = (value) => (value === null || value === undefined ? '' : String(value))
 
+const universityLabel = (university) =>
+  university?.display_label || university?.name || 'This university'
+
 /**
- * Batches students choose from at registration, managed one university at a
- * time.
+ * Batches of every university in one table, with a search over batch and
+ * university names.
  *
- * Only the picked university's batches are ever loaded. The selection lives in
- * the URL (`?university=`) so a refresh or a shared link lands on the same
- * campus. Reads share the register form's per-university cache key, and every
- * write forces a refetch so a new batch is offered to students straight away.
+ * The API only lists batches per university, so this reads each campus's list
+ * side by side and joins them in campus order. The result is cached under its
+ * own key (the campus ids) and tagged with that key, so rows for an older
+ * campus list are never shown. Every write drops all batch caches, including
+ * the per-campus lists the profile form reads, so a new batch is offered to
+ * students straight away.
  *
  * Written without try/finally so the React Compiler can memoise the table.
  */
-export default function BatchesPage() {
-  const [searchParams, setSearchParams] = useSearchParams()
-
+export default function BatchesSection() {
   const {
     data: universityData,
     loading: universitiesLoading,
@@ -42,58 +45,70 @@ export default function BatchesPage() {
     staleTime: 30_000,
   })
   const universities = Array.isArray(universityData) ? universityData : []
+  const byId = new Map(universities.map((entry) => [String(entry.id), entry]))
 
-  // A stale id in the URL (university since deleted) counts as no selection.
-  const requestedId = searchParams.get('university') || ''
-  const university = universities.find((entry) => String(entry.id) === requestedId) || null
-  const universityId = university ? String(university.id) : ''
+  const targets = universities
+  const listKey = universityData
+    ? `batches:campus-page:${targets.map((u) => u.id).join(',')}`
+    : null
 
   const { data, loading, error, reload } = useAsync(
-    // Tagged with the university it was fetched for: on a switch the hook
-    // still holds the previous campus's rows until the new fetch lands, and
-    // those must never be shown under the new name.
-    (options) =>
-      batchesApi.list(universityId, options).then((batches) => ({ universityId, batches })),
-    {
-      key: universityId ? queryKeys.universityBatches(universityId) : null,
-      enabled: !!universityId,
-      staleTime: 30_000,
-    },
+    () =>
+      Promise.all(
+        targets.map((university) =>
+          batchesApi
+            .list(university.id)
+            .then((batches) => (Array.isArray(batches) ? batches : []).map((batch) => ({
+              ...batch,
+              university_id: batch.university_id || university.id,
+            }))),
+        ),
+      ).then((lists) => ({ key: listKey, batches: lists.flat() })),
+    { key: listKey, enabled: !!listKey && targets.length > 0, staleTime: 30_000 },
   )
-  const current = data?.universityId === universityId
+  const current = !!listKey && data?.key === listKey
   const batches = current && Array.isArray(data.batches) ? data.batches : []
-  const batchesError = universityId && (current || !loading) ? error : null
-  const batchesLoading = !!universityId && !batchesError && (!current || (loading && !data))
+  const batchesError = listKey && (current || !loading) ? error : null
+  const batchesLoading =
+    (universitiesLoading && !universityData) ||
+    (targets.length > 0 && !batchesError && (!current || (loading && !data)))
 
+  const [query, setQuery] = useState('')
   const [editing, setEditing] = useState(null)
-  const [name, setName] = useState('')
-  const [strength, setStrength] = useState('')
+  const [form, setForm] = useState({ university_id: '', name: '', strength: '' })
   const [formError, setFormError] = useState('')
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(null)
 
-  const pickUniversity = (event) => {
-    const value = event.target.value
-    setSearchParams(value ? { university: value } : {}, { replace: true })
-  }
-
   const openCreate = () => {
     setEditing({})
-    setName('')
-    setStrength('')
+    setForm({ university_id: '', name: '', strength: '' })
     setFormError('')
   }
 
   const openEdit = (batch) => {
     setEditing(batch)
-    setName(batch.name || '')
-    // Null on batches saved before headcounts existed.
-    setStrength(countText(batch.total_students))
+    setForm({
+      university_id: String(batch.university_id),
+      name: batch.name || '',
+      // Null on batches saved before headcounts existed.
+      strength: countText(batch.total_students),
+    })
     setFormError('')
   }
 
+  const refresh = () => {
+    invalidateQueries('batches')
+    reload({ force: true })
+  }
+
   const save = async () => {
-    const trimmed = name.trim()
+    const universityId = form.university_id
+    const trimmed = form.name.trim()
+    if (!universityId) {
+      setFormError('Select a university.')
+      return
+    }
     if (!trimmed) {
       setFormError('Batch name is required.')
       return
@@ -101,12 +116,12 @@ export default function BatchesPage() {
 
     // An older batch with no count yet can still be renamed with this blank;
     // a new batch, or one that already has a count, needs a valid number.
-    const strengthText = strength.trim()
+    const strengthText = form.strength.trim()
     const keepsBlank = !!editing?.id && !strengthText && editing.total_students == null
     const totalStudents = parseStudentCount(strengthText)
     if (!keepsBlank && totalStudents === null) {
       setFormError(
-        `Total students must be a whole number from 1 to ${formatCount(MAX_STUDENT_COUNT)}.`,
+        `Number of students must be a whole number from 1 to ${formatCount(MAX_STUDENT_COUNT)}.`,
       )
       return
     }
@@ -125,7 +140,7 @@ export default function BatchesPage() {
     ).catch((err) => {
       setFormError(
         authErrorCode(err) === 'BATCH_EXISTS'
-          ? `${university?.display_label || 'This university'} already has a batch named “${trimmed}”.`
+          ? `${universityLabel(byId.get(universityId))} already has a batch named “${trimmed}”.`
           : err?.message || 'Unable to save this batch.',
       )
       return null
@@ -135,7 +150,7 @@ export default function BatchesPage() {
     if (!saved) return
 
     setEditing(null)
-    reload({ force: true })
+    refresh()
   }
 
   const remove = async () => {
@@ -143,7 +158,7 @@ export default function BatchesPage() {
     setSaving(true)
     setFormError('')
 
-    const done = await batchesApi.delete(universityId, deleting.id).then(
+    const done = await batchesApi.delete(deleting.university_id, deleting.id).then(
       () => true,
       (err) => {
         setFormError(err?.message || 'Unable to delete this batch.')
@@ -155,27 +170,33 @@ export default function BatchesPage() {
     if (!done) return
 
     setDeleting(null)
-    reload({ force: true })
+    refresh()
   }
 
   const addButton = (
     <Button
       variant="accent"
       onClick={openCreate}
-      disabled={!universityId}
+      disabled={!universities.length}
       leftIcon={<Icon name="plus" size={17} />}
     >
       Add batch
     </Button>
   )
 
+  const campusOf = (batch) => {
+    const university = byId.get(String(batch.university_id))
+    return university ? universityLabel(university) : batch.university_name || '—'
+  }
+
+  const shown = batches.filter((batch) => matchesSearch(query, batch.name, campusOf(batch)))
+
   return (
-    <div className={`${WRAP_APP} py-7 md:py-10`}>
-      <PageHeader
-        title="Batch Management"
-        description="Batches students choose from when they register, per university."
-        actions={addButton}
-      />
+    <section aria-label="Batches">
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <SearchBox label="Search batches" value={query} onChange={setQuery} />
+        {addButton}
+      </div>
 
       {universitiesError && (
         <div className="mb-6">
@@ -185,59 +206,47 @@ export default function BatchesPage() {
         </div>
       )}
 
-      <div className="mb-6" style={{ maxWidth: 420 }}>
-        <Select
-          label="University"
-          value={universityId}
-          onChange={pickUniversity}
-          disabled={universitiesLoading && !universityData}
-        >
-          <option value="" disabled>
-            {universitiesLoading && !universityData ? 'Loading universities…' : 'Select university'}
-          </option>
-          {universities.map((entry) => (
-            <option key={entry.id} value={String(entry.id)}>
-              {entry.display_label}
-            </option>
-          ))}
-        </Select>
-      </div>
-
-      {!universityId ? (
-        !universitiesLoading && !universitiesError && (
-          <Card>
-            <CardBody>
-              <EmptyState
-                icon="university"
-                title={universities.length ? 'Pick a university' : 'No universities yet'}
-                description={
-                  universities.length
-                    ? 'Choose a university to see and manage its batches.'
-                    : 'Add a university in University Management before creating batches.'
-                }
-              />
-            </CardBody>
-          </Card>
-        )
+      {!universitiesLoading && !universitiesError && !universities.length ? (
+        <Card>
+          <CardBody>
+            <EmptyState
+              icon="university"
+              title="No universities yet"
+              description="Add a university before creating batches."
+            />
+          </CardBody>
+        </Card>
       ) : batchesError ? (
         <Alert variant="danger" title="Unable to load batches">
           {batchesError.message}
         </Alert>
       ) : batchesLoading ? (
         <LoadingBlock label="Loading batches…" />
+      ) : batches.length && !shown.length ? (
+        <Card>
+          <CardBody>
+            <EmptyState
+              icon="search"
+              title="No matching batches"
+              description={`No batch or university matches “${query.trim()}”.`}
+            />
+          </CardBody>
+        </Card>
       ) : batches.length ? (
         <div className="table-wrap">
           <table className="table">
             <thead>
               <tr>
+                <th>University</th>
                 <th>Batch</th>
-                <th>Total students</th>
+                <th>Number of students</th>
                 <th aria-label="Actions" />
               </tr>
             </thead>
             <tbody>
-              {batches.map((batch) => (
+              {shown.map((batch) => (
                 <tr key={batch.id}>
+                  <td>{campusOf(batch)}</td>
                   <td style={{ fontWeight: 600 }}>{batch.name}</td>
                   <td>{formatCount(batch.total_students)}</td>
                   <td style={{ textAlign: 'right' }}>
@@ -274,7 +283,7 @@ export default function BatchesPage() {
             <EmptyState
               icon="calendar"
               title="No batches yet"
-              description={`Students cannot register under ${university.display_label} until it has a batch.`}
+              description="Add a batch so students can pick it when they register."
               action={addButton}
             />
           </CardBody>
@@ -298,28 +307,47 @@ export default function BatchesPage() {
       >
         <div className="stack-md">
           {formError && <Alert variant="danger">{formError}</Alert>}
-          <p className="text-sm text-muted">
-            University: <strong>{university?.display_label}</strong>
-          </p>
+          <Select
+            label="Select university"
+            required
+            value={form.university_id}
+            onChange={(event) =>
+              setForm((current) => ({ ...current, university_id: event.target.value }))
+            }
+            // A batch cannot move to another university.
+            disabled={!!editing?.id}
+            hint={editing?.id ? 'A batch stays on its university.' : undefined}
+          >
+            <option value="" disabled>
+              Select university
+            </option>
+            {universities.map((entry) => (
+              <option key={entry.id} value={String(entry.id)}>
+                {universityLabel(entry)}
+              </option>
+            ))}
+          </Select>
           <Input
             label="Batch name"
             required
             maxLength={100}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
+            value={form.name}
+            onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
             hint="Must be unique within this university, e.g. 2024-2028."
             placeholder="2024-2028"
           />
           <Input
-            label="Total students"
+            label="Number of students"
             required={!editing?.id || editing.total_students != null}
             type="number"
             inputMode="numeric"
             min={1}
             max={MAX_STUDENT_COUNT}
             step={1}
-            value={strength}
-            onChange={(event) => setStrength(event.target.value)}
+            value={form.strength}
+            onChange={(event) =>
+              setForm((current) => ({ ...current, strength: event.target.value }))
+            }
             hint="Batch strength: students in this batch."
             placeholder="36"
           />
@@ -345,11 +373,11 @@ export default function BatchesPage() {
           {formError && <Alert variant="danger">{formError}</Alert>}
           <p>
             Delete <strong>{deleting?.name}</strong> from{' '}
-            <strong>{university?.display_label}</strong>? Students can no longer register under
-            this batch. Students already registered keep it on their profile.
+            <strong>{deleting ? campusOf(deleting) : ''}</strong>? Students can no longer register
+            under this batch. Students already registered keep it on their profile.
           </p>
         </div>
       </Modal>
-    </div>
+    </section>
   )
 }
