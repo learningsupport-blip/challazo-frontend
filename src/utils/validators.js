@@ -107,8 +107,8 @@ export function validateStudentForm(form, { nonNiat = false } = {}) {
  */
 export function validateStudentSignupForm(form) {
   const errors = {}
-  if (!required(form.first_name)) errors.first_name = 'First name is required'
-  if (!required(form.last_name)) errors.last_name = 'Last name is required'
+  if (!required(form.first_name)) errors.first_name = 'Enter your first name'
+  if (!required(form.last_name)) errors.last_name = 'Enter your last name'
   if (!isEmail(form.email)) errors.email = 'Enter a valid email'
   if (form.is_nxtwave_student !== 'yes' && form.is_nxtwave_student !== 'no') {
     errors.is_nxtwave_student = 'Choose Yes or No'
