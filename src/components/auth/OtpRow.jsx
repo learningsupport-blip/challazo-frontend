@@ -30,6 +30,9 @@ export default function OtpRow({
   extra,
   sentTo,
   autoSent = false,
+  verifyLabel = 'Verify',
+  confirmLabel = 'Confirm code',
+  onChangeValue,
 }) {
   const showOtp =
     state === VERIFY.AWAITING ||
@@ -41,9 +44,21 @@ export default function OtpRow({
       <div className="flex items-end gap-2">
         <div className="min-w-0 flex-1">{extra}</div>
         {state === VERIFY.VERIFIED ? (
-          <span className="mb-2 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-600/30 bg-emerald-600/10 px-3 py-1.5 text-sm font-semibold text-emerald-600">
-            <Icon name="checkCircle" size={17} />
-            Verified
+          <span className="mb-2 inline-flex shrink-0 flex-col items-end gap-1">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-600/30 bg-emerald-600/10 px-3 py-1.5 text-sm font-semibold text-emerald-600">
+              <Icon name="checkCircle" size={17} />
+              Verified
+            </span>
+            {onChangeValue && (
+              <button
+                type="button"
+                className="text-sm underline"
+                aria-label={`Change ${String(label).toLowerCase()}`}
+                onClick={onChangeValue}
+              >
+                Change
+              </button>
+            )}
           </span>
         ) : autoSent && showOtp ? null : (
           <Button
@@ -54,7 +69,7 @@ export default function OtpRow({
             disabled={state === VERIFY.SENDING || state === VERIFY.VERIFYING || !canStart}
             onClick={onVerify}
           >
-            Verify
+            {verifyLabel}
           </Button>
         )}
       </div>
@@ -83,7 +98,7 @@ export default function OtpRow({
               disabled={String(code || '').length !== 6 || state === VERIFY.VERIFYING}
               onClick={onConfirm}
             >
-              Confirm code
+              {confirmLabel}
             </Button>
             {cooldown > 0 ? (
               <span className="text-sm text-muted">Resend in {cooldown}s</span>

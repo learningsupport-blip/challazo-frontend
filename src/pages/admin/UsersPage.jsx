@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { adminApi } from '../../api/admin'
+import { productsApi } from '../../api/products'
 import { universitiesApi } from '../../api/universities'
 import { authErrorCode } from '../../api/authErrors'
 import { useAsync } from '../../hooks/useAsync'
@@ -76,7 +77,7 @@ function toCollegeOptions(payload) {
  * every user as an array; then the students are picked out, narrowed to the
  * selected college, searched and sliced here, newest first like the paged response.
  */
-function toStudentPage(payload, page, search, universityId) {
+function toStudentPage(payload, page, search, universityId, productId) {
   if (!Array.isArray(payload)) {
     return {
       rows: Array.isArray(payload?.items) ? payload.items : [],
@@ -87,6 +88,7 @@ function toStudentPage(payload, page, search, universityId) {
   const students = payload
     .filter((user) => user.role === 'student')
     .filter((user) => !universityId || universityIdOf(user) === universityId)
+    .filter((user) => !productId || String(user.product_id || '') === productId)
     .filter((user) => !needle || matchesSearch(user, needle))
     .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))
   const start = (page - 1) * PAGE_SIZE
@@ -142,6 +144,29 @@ export default function UsersPage() {
     setPage(1)
   }
 
+  // The selected product's id; '' is "All products".
+  const [productId, setProductId] = useState('')
+  // Every product (General and inactive ones too). A custom role without
+  // Product Management gets 403 there, so fall back to the public sign-up list.
+  const {
+    data: productData,
+    loading: productsLoading,
+    error: productsError,
+  } = useAsync(async (options) => {
+    try {
+      return await productsApi.adminList(options)
+    } catch (err) {
+      if (err?.status === 403) return productsApi.list(options)
+      throw err
+    }
+  })
+  const products = Array.isArray(productData) ? productData : []
+
+  const changeProduct = (value) => {
+    setProductId(value)
+    setPage(1)
+  }
+
   // Search once typing pauses, from the first page.
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -153,7 +178,7 @@ export default function UsersPage() {
 
   // Keyed per page, search and college — never queryKeys.adminUsers, which the
   // dashboard prefetch fills with the full user array.
-  const pageKey = queryKeys.adminStudentsPage(page, search, universityId)
+  const pageKey = queryKeys.adminStudentsPage(page, search, universityId, productId)
   const { data, loading, error, reload, setData } = useAsync(
     async (opts) => {
       const payload = await adminApi.getUsersPage(
@@ -162,13 +187,14 @@ export default function UsersPage() {
           page_size: PAGE_SIZE,
           role: 'student',
           university_id: universityId || undefined,
+          product_id: productId || undefined,
           q: search || undefined,
         },
         opts,
       )
       // Tagged with its key: on a page change useAsync keeps the previous
       // rows without flagging a load, and the tag is how the table knows to dim.
-      return { key: pageKey, ...toStudentPage(payload, page, search, universityId) }
+      return { key: pageKey, ...toStudentPage(payload, page, search, universityId, productId) }
     },
     { key: pageKey, staleTime: 30_000 },
   )
@@ -197,7 +223,11 @@ export default function UsersPage() {
     setExporting(true)
     setExportError('')
     try {
-      await adminApi.exportStudents({ university_id: universityId, q: search })
+      await adminApi.exportStudents({
+        university_id: universityId,
+        product_id: productId,
+        q: search,
+      })
     } catch (err) {
       setExportError(err?.message || 'Unable to export students.')
     } finally {
@@ -347,6 +377,33 @@ export default function UsersPage() {
             </option>
           )}
         </select>
+        <select
+          className="select"
+          style={{ flex: '0 1 220px', width: 'auto', minWidth: 180 }}
+          value={products.length ? productId : ''}
+          onChange={(e) => changeProduct(e.target.value)}
+          disabled={!products.length}
+          aria-label="Filter by product"
+        >
+          {products.length ? (
+            <>
+              <option value="">All products</option>
+              {products.map((product) => (
+                <option key={product.id} value={product.id}>
+                  {product.name}
+                </option>
+              ))}
+            </>
+          ) : (
+            <option value="">
+              {productsLoading
+                ? 'Loading products…'
+                : productsError
+                  ? 'Products unavailable'
+                  : 'No products available'}
+            </option>
+          )}
+        </select>
         <Button
           variant="secondary"
           onClick={exportCsv}
@@ -396,6 +453,7 @@ export default function UsersPage() {
               <tr>
                 <th>User</th>
                 <th>Role</th>
+                <th>Product</th>
                 <th>Identifier</th>
                 <th>Status</th>
                 <th>Joined</th>
@@ -417,6 +475,7 @@ export default function UsersPage() {
                   <td>
                     <RoleBadge role={u.role} />
                   </td>
+                  <td className="text-sm">{u.product_name || '—'}</td>
                   <td className="text-sm mono">
                     {u.college_id || u.niat_id || u.employee_id || '—'}
                   </td>
@@ -468,8 +527,8 @@ export default function UsersPage() {
               description={
                 search
                   ? 'Try a different search.'
-                  : universityId
-                    ? 'No students are registered under this college yet.'
+                  : universityId || productId
+                    ? 'No students match these filters yet.'
                     : 'Registered students will appear here.'
               }
             />

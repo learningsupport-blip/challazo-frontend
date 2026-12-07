@@ -239,7 +239,8 @@ export const hackathonsApi = {
     api.get(`/hackathons/${encodeURIComponent(hackathonId)}/visibility`, options),
 
   /**
-   * Body: `{ all_universities, all_batches, university_ids, batch_ids }`. An
+   * Body: `{ all_products, product_ids, all_universities, all_batches,
+   * university_ids, batch_ids }`. Campus and batch apply to NIAT students only. An
    * "all" flag stays open to rows added later, so send it as true with an
    * empty id list — never every current id with the flag false.
    */

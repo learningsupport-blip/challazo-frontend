@@ -100,6 +100,48 @@ export function validateStudentForm(form, { nonNiat = false } = {}) {
 }
 
 /**
+ * Validate the short (V2) student sign-up: name, email, the NxtWave question,
+ * the product when the answer is Yes, and the password pair. Mobile, campus,
+ * batch and IDs come later, on the first-login profile.
+ * @returns {Record<string,string>} field -> error message (empty when valid)
+ */
+export function validateStudentSignupForm(form) {
+  const errors = {}
+  if (!required(form.first_name)) errors.first_name = 'First name is required'
+  if (!required(form.last_name)) errors.last_name = 'Last name is required'
+  if (!isEmail(form.email)) errors.email = 'Enter a valid email'
+  if (form.is_nxtwave_student !== 'yes' && form.is_nxtwave_student !== 'no') {
+    errors.is_nxtwave_student = 'Choose Yes or No'
+  } else if (form.is_nxtwave_student === 'yes' && !required(form.product_id)) {
+    errors.product_id = 'Select your product'
+  }
+  const strength = passwordStrength(form.password)
+  if (!strength.ok) {
+    errors.password = 'Password must be at least 8 characters with a letter and a number'
+  }
+  if (form.password !== form.confirm_password) errors.confirm_password = 'Passwords do not match'
+  return errors
+}
+
+/**
+ * Validate the student first-login profile. Every product needs the mobile;
+ * a NIAT product also needs campus, batch and NIAT ID.
+ * @returns {Record<string,string>} field -> error message (empty when valid)
+ */
+export function validateStudentProfileForm(form, { niat = false } = {}) {
+  const errors = {}
+  if (!isE164(toE164(form.country_code, form.mobile_national))) {
+    errors.mobile_national = 'Enter a valid mobile number'
+  }
+  if (niat) {
+    if (!required(form.university_id)) errors.university_id = 'Select your campus'
+    else if (!required(form.batch_id)) errors.batch_id = 'Select your batch'
+    if (!required(form.niat_id)) errors.niat_id = 'NIAT ID is required'
+  }
+  return errors
+}
+
+/**
  * Validate the evaluator registration form. Same verified-contact shape as the
  * student form, plus the employee ID and the corporate email domain.
  * @returns {Record<string,string>} field -> error message (empty when valid)
