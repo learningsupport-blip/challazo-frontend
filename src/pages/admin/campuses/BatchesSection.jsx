@@ -13,7 +13,7 @@ import Input, { Select } from '../../../components/ui/Input'
 import Modal from '../../../components/ui/Modal'
 import { LoadingBlock } from '../../../components/ui/Spinner'
 import { matchesSearch } from './matchesSearch'
-import FilterSearchBar from './FilterSearchBar'
+import SearchBox from './SearchBox'
 import { formatCount } from '../../../utils/format'
 import { MAX_STUDENT_COUNT, parseStudentCount } from '../../../utils/validators'
 
@@ -74,8 +74,6 @@ export default function BatchesSection() {
     (targets.length > 0 && !batchesError && (!current || (loading && !data)))
 
   const [query, setQuery] = useState('')
-  // '' = all universities.
-  const [universityFilter, setUniversityFilter] = useState('')
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState({ university_id: '', name: '', strength: '' })
   const [formError, setFormError] = useState('')
@@ -84,8 +82,7 @@ export default function BatchesSection() {
 
   const openCreate = () => {
     setEditing({})
-    // Adding while filtered: start on that university.
-    setForm({ university_id: filterId, name: '', strength: '' })
+    setForm({ university_id: '', name: '', strength: '' })
     setFormError('')
   }
 
@@ -192,29 +189,12 @@ export default function BatchesSection() {
     return university ? universityLabel(university) : batch.university_name || '—'
   }
 
-  // A university since deleted counts as "all".
-  const filterId = byId.has(universityFilter) ? universityFilter : ''
-  const shown = batches.filter(
-    (batch) =>
-      (!filterId || String(batch.university_id) === filterId) &&
-      matchesSearch(query, batch.name, campusOf(batch)),
-  )
+  const shown = batches.filter((batch) => matchesSearch(query, batch.name, campusOf(batch)))
 
   return (
     <section aria-label="Batches">
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <FilterSearchBar
-          label="Search batches"
-          query={query}
-          onQueryChange={setQuery}
-          filterLabel="University"
-          filterOptions={universities.map((entry) => ({
-            value: String(entry.id),
-            label: universityLabel(entry),
-          }))}
-          filterValue={filterId}
-          onFilterChange={setUniversityFilter}
-        />
+        <SearchBox label="Search batches" value={query} onChange={setQuery} />
         {addButton}
       </div>
 
@@ -248,11 +228,7 @@ export default function BatchesSection() {
             <EmptyState
               icon="search"
               title="No matching batches"
-              description={
-                query.trim()
-                  ? `No batch or university matches “${query.trim()}”.`
-                  : `${universityLabel(byId.get(filterId))} has no batches yet.`
-              }
+              description={`No batch or university matches “${query.trim()}”.`}
             />
           </CardBody>
         </Card>
