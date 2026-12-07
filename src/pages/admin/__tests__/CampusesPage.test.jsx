@@ -141,7 +141,7 @@ describe('NIAT Campus Management: Batches', () => {
   it('searches batches by batch name and by university', async () => {
     const user = renderPage(ADMIN, '/admin/niat-campuses?tab=batches')
     await screen.findByText('2025-2029')
-    const search = screen.getByRole('searchbox', { name: 'Search batches' })
+    const search = screen.getByRole('combobox', { name: 'Search batches' })
 
     await user.type(search, 'chennai')
     expect(screen.getByText('2025-2029')).toBeInTheDocument()
@@ -157,7 +157,7 @@ describe('NIAT Campus Management: Batches', () => {
     expect(screen.getByText('No matching batches')).toBeInTheDocument()
   })
 
-  it('has the university filter and the search in one bar, and both apply together', async () => {
+  it('picks a university from the one search bar, then searches within it', async () => {
     batchesApi.list.mockImplementation(async (id) =>
       id === 'u-hyd'
         ? [
@@ -168,25 +168,53 @@ describe('NIAT Campus Management: Batches', () => {
     )
     const user = renderPage(ADMIN, '/admin/niat-campuses?tab=batches')
     await screen.findByText('2024-2028')
+    const tableRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1)
 
-    const bar = screen.getByRole('search')
-    const filter = within(bar).getByRole('combobox', { name: 'Filter by university' })
-    const search = within(bar).getByRole('searchbox', { name: 'Search batches' })
+    // One bar only: no separate university dropdown.
+    expect(screen.getAllByRole('combobox')).toHaveLength(1)
+    const bar = screen.getByRole('combobox', { name: 'Search batches' })
 
-    await user.selectOptions(filter, 'u-hyd')
-    expect(screen.getByText('2024-2028')).toBeInTheDocument()
-    // Only the Hyderabad 2025-2029, not the Chennai one.
-    expect(screen.getAllByText('2025-2029')).toHaveLength(1)
+    // Typing offers the matching universities under the bar.
+    await user.type(bar, 'hyd')
+    const list = screen.getByRole('listbox', { name: 'University' })
+    expect(within(list).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'NIAT, HyderabadUniversity',
+    ])
+
+    // Picking one puts it in the bar as a chip and clears the text.
+    await user.click(within(list).getByRole('option'))
+    expect(bar).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Remove university NIAT, Hyderabad' })).toBeInTheDocument()
+    expect(tableRows()).toHaveLength(2)
     expect(within(screen.getByRole('table')).queryByText('NIAT, Chennai')).not.toBeInTheDocument()
 
-    await user.type(search, '2025')
-    const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1)
-    expect(rows).toHaveLength(1)
-    expect(rows[0]).toHaveTextContent('NIAT, Hyderabad')
-    expect(rows[0]).toHaveTextContent('2025-2029')
+    // The text now searches within that university.
+    await user.type(bar, '2025')
+    expect(tableRows()).toHaveLength(1)
+    expect(tableRows()[0]).toHaveTextContent('NIAT, Hyderabad')
+    expect(tableRows()[0]).toHaveTextContent('2025-2029')
 
-    await user.selectOptions(filter, '')
-    expect(within(screen.getByRole('table')).getAllByRole('row').slice(1)).toHaveLength(2)
+    // Removing the chip goes back to every university.
+    await user.click(screen.getByRole('button', { name: 'Remove university NIAT, Hyderabad' }))
+    expect(tableRows()).toHaveLength(2)
+    expect(within(screen.getByRole('table')).getByText('NIAT, Chennai')).toBeInTheDocument()
+  })
+
+  it('picks a university with the keyboard and removes it with Backspace', async () => {
+    const user = renderPage(ADMIN, '/admin/niat-campuses?tab=batches')
+    await screen.findByText('2024-2028')
+    const bar = screen.getByRole('combobox', { name: 'Search batches' })
+
+    await user.type(bar, 'niat')
+    expect(bar).toHaveAttribute('aria-expanded', 'true')
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(
+      screen.getByRole('button', { name: 'Remove university NIAT, Chennai' }),
+    ).toBeInTheDocument()
+    expect(bar).toHaveAttribute('aria-expanded', 'false')
+
+    await user.keyboard('{Backspace}')
+    expect(screen.queryByRole('button', { name: /^Remove university/ })).not.toBeInTheDocument()
   })
 
   it('sends the selected university, batch name and number of students', async () => {

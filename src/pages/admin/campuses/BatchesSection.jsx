@@ -13,7 +13,7 @@ import Input, { Select } from '../../../components/ui/Input'
 import Modal from '../../../components/ui/Modal'
 import { LoadingBlock } from '../../../components/ui/Spinner'
 import { matchesSearch } from './matchesSearch'
-import SearchBox from './SearchBox'
+import FilterSearchBar from './FilterSearchBar'
 import { formatCount } from '../../../utils/format'
 import { MAX_STUDENT_COUNT, parseStudentCount } from '../../../utils/validators'
 
@@ -203,22 +203,17 @@ export default function BatchesSection() {
   return (
     <section aria-label="Batches">
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <SearchBox
+        <FilterSearchBar
           label="Search batches"
-          value={query}
-          onChange={setQuery}
-          filter={{
-            label: 'Filter by university',
-            value: filterId,
-            onChange: setUniversityFilter,
-            options: [
-              { value: '', label: 'All universities' },
-              ...universities.map((entry) => ({
-                value: String(entry.id),
-                label: universityLabel(entry),
-              })),
-            ],
-          }}
+          query={query}
+          onQueryChange={setQuery}
+          filterLabel="University"
+          filterOptions={universities.map((entry) => ({
+            value: String(entry.id),
+            label: universityLabel(entry),
+          }))}
+          filterValue={filterId}
+          onFilterChange={setUniversityFilter}
         />
         {addButton}
       </div>
