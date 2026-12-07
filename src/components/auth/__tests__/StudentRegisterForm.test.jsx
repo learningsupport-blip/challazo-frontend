@@ -51,8 +51,12 @@ function apiError(code, message = code) {
 }
 
 function renderForm() {
+  return renderWithContainer().user
+}
+
+function renderWithContainer() {
   const user = userEvent.setup()
-  render(
+  const result = render(
     <MemoryRouter initialEntries={['/register']}>
       <Routes>
         <Route path="/register" element={<StudentRegisterForm />} />
@@ -60,7 +64,7 @@ function renderForm() {
       </Routes>
     </MemoryRouter>,
   )
-  return user
+  return { user, container: result.container }
 }
 
 const emailInput = () => screen.getByRole('textbox', { name: /^Email\W*$/ })
@@ -206,17 +210,41 @@ describe('StudentRegisterForm: email verification', () => {
 })
 
 describe('StudentRegisterForm: the rest of the form', () => {
+  it('shows no error text on an empty form', () => {
+    const { container } = renderWithContainer()
+    expect(createButton()).toBeDisabled()
+    expect(container.querySelectorAll('.field__error')).toHaveLength(0)
+    expect(screen.queryByText(/^Enter your/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Verify your email/)).not.toBeInTheDocument()
+  })
+
+  it('shows a field error only after the field is left', async () => {
+    const user = renderForm()
+    const firstName = screen.getByLabelText(/^First name/)
+
+    await user.click(firstName)
+    expect(within(fieldOf(firstName)).queryByText('Enter your first name')).not.toBeInTheDocument()
+
+    await user.tab()
+    expect(within(fieldOf(firstName)).getByText('Enter your first name')).toBeInTheDocument()
+    // Only the field that was left: Last name was only focused, not left.
+    expect(screen.queryByText('Enter your last name')).not.toBeInTheDocument()
+
+    await user.type(firstName, 'Asha')
+    expect(within(fieldOf(firstName)).queryByText('Enter your first name')).not.toBeInTheDocument()
+
+    await user.type(emailInput(), 'asha@example')
+    await user.tab()
+    expect(within(fieldOf(emailInput())).getByText('Enter a valid email')).toBeInTheDocument()
+  })
+
   it('keeps Create account disabled until the email is verified and every field is valid', async () => {
     const user = renderForm()
     expect(createButton()).toBeDisabled()
-    // The message follows the form's order: names come before the email.
-    expect(screen.getByText('Enter your first name.')).toBeInTheDocument()
 
     await fillDetails(user, { nxtwave: 'No' })
-    expect(screen.getByText('Enter a valid email to continue.')).toBeInTheDocument()
     await user.type(emailInput(), 'asha@example.com')
     expect(createButton()).toBeDisabled()
-    expect(screen.getByText('Verify your email to continue.')).toBeInTheDocument()
 
     await user.click(verifyButton())
     await user.click(await screen.findByLabelText('Email code, digit 1 of 6'))
@@ -225,12 +253,12 @@ describe('StudentRegisterForm: the rest of the form', () => {
     await screen.findByText('Verified')
 
     expect(createButton()).toBeEnabled()
-    expect(screen.queryByText('Verify your email to continue.')).not.toBeInTheDocument()
 
-    // A field going invalid again disables it and says why.
-    await user.clear(screen.getByLabelText(/^First name/))
+    // A field going invalid again disables it; it was already left once, so its error shows.
+    const firstName = screen.getByLabelText(/^First name/)
+    await user.clear(firstName)
     expect(createButton()).toBeDisabled()
-    expect(screen.getByText('Enter your first name.')).toBeInTheDocument()
+    expect(within(fieldOf(firstName)).getByText('Enter your first name')).toBeInTheDocument()
   })
 
   it('shows the product dropdown from /products for Yes and hides it for No', async () => {

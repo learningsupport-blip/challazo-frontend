@@ -54,24 +54,6 @@ const signupErrorMessage = (err, fallback) =>
   SIGNUP_MESSAGES[authErrorCode(err)] || authErrorMessage(err, fallback)
 
 /**
- * What still stands between the student and "Create account", one thing at a
- * time in the order of the form; '' when nothing does.
- */
-function missingStep({ emailVerified, emailValid, fieldErrors, noProducts }) {
-  if (fieldErrors.first_name) return 'Enter your first name.'
-  if (fieldErrors.last_name) return 'Enter your last name.'
-  if (!emailValid) return 'Enter a valid email to continue.'
-  if (!emailVerified) return 'Verify your email to continue.'
-  if (fieldErrors.is_nxtwave_student) return 'Answer whether you are with a NxtWave product.'
-  if (fieldErrors.product_id) {
-    return noProducts ? 'No products are open for sign-up yet.' : 'Select your product.'
-  }
-  if (fieldErrors.password) return 'Choose a password with 8+ characters, a letter and a number.'
-  if (fieldErrors.confirm_password) return 'Make both passwords match.'
-  return ''
-}
-
-/**
  * Short (V2) student sign-up: name, email (always OTP-verified, whatever the
  * config's student email toggle says), the NxtWave question, the product
  * when the answer is Yes, and a password. The mobile number, campus, batch and
@@ -83,6 +65,9 @@ export default function StudentRegisterForm() {
   const { refresh } = useAuth()
   const [form, setForm] = useState(INITIAL)
   const [errors, setErrors] = useState({})
+  // Fields the user has visited and left. A field's own rule (empty, bad
+  // email, weak password) is only shown once it is in here.
+  const [touched, setTouched] = useState({})
   const [submitError, setSubmitError] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -114,6 +99,14 @@ export default function StudentRegisterForm() {
   const emailVerified = verification.emailState === VERIFY.VERIFIED
   const fieldErrors = validateStudentSignupForm(form)
   const canSubmit = emailVerified && Object.keys(fieldErrors).length === 0
+
+  const touch = (key) => () => setTouched((prev) => (prev[key] ? prev : { ...prev, [key]: true }))
+
+  /**
+   * What to show under one field: an error the server or the Verify step
+   * reported, else the field's own rule once the user has left the field.
+   */
+  const shownError = (key) => errors[key] || (touched[key] ? fieldErrors[key] : undefined)
 
   const update = (key) => (event) => {
     const value = event.target.value
@@ -200,15 +193,6 @@ export default function StudentRegisterForm() {
     }
   }
 
-  const disabledReason = canSubmit
-    ? ''
-    : missingStep({
-        emailVerified,
-        emailValid: verification.emailReady,
-        fieldErrors,
-        noProducts: isYes && noProducts,
-      })
-
   const emailField = (
     <Input
       label="Email"
@@ -217,7 +201,8 @@ export default function StudentRegisterForm() {
       autoComplete="email"
       value={form.email}
       onChange={update('email')}
-      error={errors.email}
+      onBlur={touch('email')}
+      error={shownError('email')}
       disabled={verification.emailState === VERIFY.VERIFIED}
       readOnly={verification.emailState === VERIFY.VERIFIED}
     />
@@ -235,7 +220,8 @@ export default function StudentRegisterForm() {
           maxLength={50}
           value={form.first_name}
           onChange={update('first_name')}
-          error={errors.first_name}
+          onBlur={touch('first_name')}
+          error={shownError('first_name')}
         />
         <Input
           label="Last name"
@@ -244,7 +230,8 @@ export default function StudentRegisterForm() {
           maxLength={50}
           value={form.last_name}
           onChange={update('last_name')}
-          error={errors.last_name}
+          onBlur={touch('last_name')}
+          error={shownError('last_name')}
         />
       </div>
 
@@ -265,7 +252,10 @@ export default function StudentRegisterForm() {
         extra={emailField}
       />
 
-      <fieldset className="field" aria-describedby={errors.is_nxtwave_student ? 'nxtwave-error' : undefined}>
+      <fieldset
+        className="field"
+        aria-describedby={shownError('is_nxtwave_student') ? 'nxtwave-error' : undefined}
+      >
         <legend className="label">
           Are you associated with a NxtWave product?
           <span className="req">*</span>
@@ -289,15 +279,16 @@ export default function StudentRegisterForm() {
                 value={option.value}
                 checked={form.is_nxtwave_student === option.value}
                 onChange={updateNxtwave}
+                onBlur={touch('is_nxtwave_student')}
                 className="size-4 accent-volt"
               />
               {option.label}
             </label>
           ))}
         </div>
-        {errors.is_nxtwave_student && (
+        {shownError('is_nxtwave_student') && (
           <span id="nxtwave-error" className="field__error">
-            {errors.is_nxtwave_student}
+            {shownError('is_nxtwave_student')}
           </span>
         )}
       </fieldset>
@@ -309,7 +300,8 @@ export default function StudentRegisterForm() {
             required
             value={form.product_id}
             onChange={update('product_id')}
-            error={errors.product_id}
+            onBlur={touch('product_id')}
+            error={shownError('product_id')}
             disabled={productsLoading || noProducts}
             hint={noProducts ? 'No products are open for sign-up yet.' : undefined}
           >
@@ -338,13 +330,17 @@ export default function StudentRegisterForm() {
         confirmPassword={form.confirm_password}
         onPasswordChange={update('password')}
         onConfirmPasswordChange={update('confirm_password')}
-        errors={errors}
+        onPasswordBlur={touch('password')}
+        onConfirmPasswordBlur={touch('confirm_password')}
+        errors={{
+          password: shownError('password'),
+          confirm_password: shownError('confirm_password'),
+        }}
       />
 
       <Button type="submit" variant="accent" block loading={loading} disabled={!canSubmit}>
         Create account
       </Button>
-      {disabledReason && <p className="text-center text-sm text-muted">{disabledReason}</p>}
     </form>
   )
 }

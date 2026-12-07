@@ -21,6 +21,8 @@ export default function PasswordFields({
   confirmPassword,
   onPasswordChange,
   onConfirmPasswordChange,
+  onPasswordBlur,
+  onConfirmPasswordBlur,
   errors = {},
 }) {
   const strength = passwordStrength(password)
@@ -35,6 +37,7 @@ export default function PasswordFields({
         autoComplete="new-password"
         value={password}
         onChange={onPasswordChange}
+        onBlur={onPasswordBlur}
         error={errors.password}
         hint={
           password
@@ -50,6 +53,7 @@ export default function PasswordFields({
         autoComplete="new-password"
         value={confirmPassword}
         onChange={onConfirmPasswordChange}
+        onBlur={onConfirmPasswordBlur}
         error={errors.confirm_password}
         hint={matched ? <MatchedHint /> : undefined}
       />

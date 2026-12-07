@@ -34,8 +34,10 @@ These steps check the new student sign-up, the "Complete your profile" popup and
 
 | ID | Area | Steps | Expected result |
 |---|---|---|---|
-| SU-20 | Create account locked | Fill everything except email verification. | **Create account** is greyed out. Under it: "Verify your email to continue." |
-| SU-21 | Missing field message | Verify the email, then leave First name empty. | Button greyed out. Under it: "Enter your first name." Fill it, and the message moves to the next missing item, in the order of the form (last name, email, email verification, Yes/No, product, password, matching passwords). On an empty form the first message is "Enter your first name." |
+| SU-19 | Empty form | Open `/register` and do not type anything. | No error text anywhere on the page, and nothing under **Create account**. The button is greyed out. |
+| SU-20 | Create account locked | Fill everything except email verification. | **Create account** is greyed out. There is no text under the button. |
+| SU-21 | Error after leaving a field | Click into First name, leave it empty, and press Tab (or click another field). | "Enter your first name" appears under First name. Type a name, and the message goes away. Fields you have not visited show no error. |
+| SU-29 | Other field errors | Leave each field after entering a wrong value: Last name empty, Email `qa@example`, Password `abc`, Confirm password different from Password. | Each field shows its own message under it when you leave it: "Enter your last name", "Enter a valid email", the password rule, "Passwords do not match". **Create account** stays greyed out until all are fixed and the email is verified. |
 | SU-22 | Yes shows product | Choose **Yes**. | A "Select your product" dropdown appears with the active products. "General" is **not** in the list. |
 | SU-23 | No hides product | Choose **Yes**, pick a product, then choose **No**. | The product dropdown disappears. |
 | SU-24 | Sign up with Yes (NIAT) | Verify the email, fill names, choose **Yes**, pick a NIAT product, set the password `secret123` in both boxes. Click **Create account**. | The account is created and the "Complete your profile" popup opens with the NIAT product name at the top. |
