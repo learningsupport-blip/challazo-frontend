@@ -113,13 +113,8 @@ export default function UniversitiesSection() {
   )
 
   return (
-    <section aria-labelledby="universities-heading">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 id="universities-heading" className="text-[17px] font-semibold text-ink">
-          Universities
-        </h2>
-        {addButton}
-      </div>
+    <section aria-label="Universities">
+      <div className="mb-4 flex flex-wrap items-center justify-end gap-3">{addButton}</div>
 
       {error && (
         <div className="mb-6">

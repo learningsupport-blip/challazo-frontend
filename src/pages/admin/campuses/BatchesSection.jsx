@@ -190,13 +190,8 @@ export default function BatchesSection({ filterId, onFilterChange }) {
   }
 
   return (
-    <section aria-labelledby="batches-heading">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 id="batches-heading" className="text-[17px] font-semibold text-ink">
-          Batches
-        </h2>
-        {addButton}
-      </div>
+    <section aria-label="Batches">
+      <div className="mb-4 flex flex-wrap items-center justify-end gap-3">{addButton}</div>
 
       {universitiesError && (
         <div className="mb-6">

@@ -192,8 +192,8 @@ describe('NIAT Campus Management: access', () => {
   it('shows only the Batches section to a role with only batch management', async () => {
     renderPage(customRole(PERMISSIONS.BATCH_MANAGEMENT))
     expect(screen.queryByRole('tab')).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Batches' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Universities' })).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Batches' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Universities' })).not.toBeInTheDocument()
     await screen.findByText('2024-2028')
   })
 
