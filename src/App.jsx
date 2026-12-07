@@ -1,5 +1,5 @@
 import { Fragment, lazy, Suspense } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import {
   ADMIN_BASE,
@@ -60,8 +60,6 @@ const AdminHackathonSubmissionsPage = lazy(
   () => import('./pages/admin/AdminHackathonSubmissionsPage'),
 )
 const ThemesPage = lazy(() => import('./pages/admin/ThemesPage'))
-const UniversitiesPage = lazy(() => import('./pages/admin/UniversitiesPage'))
-const BatchesPage = lazy(() => import('./pages/admin/BatchesPage'))
 const CampusesPage = lazy(() => import('./pages/admin/CampusesPage'))
 const ProductsPage = lazy(() => import('./pages/admin/ProductsPage'))
 const AiPromptsPage = lazy(() => import('./pages/admin/AiPromptsPage'))
@@ -81,6 +79,18 @@ const MetricScoringPage = lazy(() => import('./pages/MetricScoringPage'))
 function ShellRedirect({ to }) {
   const { user } = useAuth()
   return <Navigate to={adminPath(to, user)} replace />
+}
+
+/**
+ * Old University / Batch Management URL → the matching NIAT Campus Management
+ * tab. A batch link's `?university=` filter is kept.
+ */
+function CampusRedirect({ base, tab }) {
+  const { search } = useLocation()
+  const params = new URLSearchParams({ tab })
+  const university = new URLSearchParams(search).get('university')
+  if (tab === 'batches' && university) params.set('university', university)
+  return <Navigate to={`${base}/niat-campuses?${params}`} replace />
 }
 
 /** An admin-shell screen that also needs one permission key. */
@@ -132,13 +142,8 @@ function adminShellRoutes(base) {
       <Route element={<AdminRoute permission={PERMISSIONS.THEMES} />}>
         <Route path={`${base}/themes`} element={<ThemesPage />} />
       </Route>
-      <Route element={<AdminRoute permission={PERMISSIONS.UNIVERSITY_MANAGEMENT} />}>
-        <Route path={`${base}/universities`} element={<UniversitiesPage />} />
-      </Route>
-      <Route element={<AdminRoute permission={PERMISSIONS.BATCH_MANAGEMENT} />}>
-        <Route path={`${base}/batches`} element={<BatchesPage />} />
-      </Route>
-      {/* Either key opens it; each tab checks its own. */}
+      {/* Either key opens it; each tab checks its own. The old University and
+            Batch Management URLs land on the matching tab. */}
       <Route
         element={
           <AdminRoute
@@ -147,6 +152,11 @@ function adminShellRoutes(base) {
         }
       >
         <Route path={`${base}/niat-campuses`} element={<CampusesPage />} />
+        <Route
+          path={`${base}/universities`}
+          element={<CampusRedirect base={base} tab="universities" />}
+        />
+        <Route path={`${base}/batches`} element={<CampusRedirect base={base} tab="batches" />} />
       </Route>
       <Route element={<AdminRoute permission={PERMISSIONS.PRODUCT_MANAGEMENT} />}>
         <Route path={`${base}/products`} element={<ProductsPage />} />

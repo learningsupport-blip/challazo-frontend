@@ -86,8 +86,9 @@ export const ADMIN_SCREENS = [
   { permission: PERMISSIONS.VIDEO_ANALYSIS, to: '/admin/ai-prompts' },
   { permission: PERMISSIONS.STUDENT_MANAGEMENT, to: '/admin/users' },
   { permission: PERMISSIONS.EVALUATOR_MANAGEMENT, to: '/admin/evaluators' },
-  { permission: PERMISSIONS.UNIVERSITY_MANAGEMENT, to: '/admin/universities' },
-  { permission: PERMISSIONS.BATCH_MANAGEMENT, to: '/admin/batches' },
+  // One page for both keys (NIAT Campus Management); each tab checks its own.
+  { permission: PERMISSIONS.UNIVERSITY_MANAGEMENT, to: '/admin/niat-campuses' },
+  { permission: PERMISSIONS.BATCH_MANAGEMENT, to: '/admin/niat-campuses' },
   { permission: PERMISSIONS.PRODUCT_MANAGEMENT, to: '/admin/products' },
   { permission: PERMISSIONS.APPLICATION_SETTINGS, to: '/admin/settings' },
   { permission: PERMISSIONS.ANALYSIS, to: '/admin/analysis' },
