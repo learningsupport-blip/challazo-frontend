@@ -1,6 +1,5 @@
 import { useSearchParams } from 'react-router-dom'
 import { WRAP_APP } from '../../components/drop/theme'
-import PageHeader from '../../components/layout/PageHeader'
 import { useAuth } from '../../hooks/useAuth'
 import { hasPermission, PERMISSIONS } from '../../utils/access'
 import BatchesSection from './campuses/BatchesSection'
@@ -36,11 +35,6 @@ export default function CampusesPage() {
 
   return (
     <div className={`${WRAP_APP} py-7 md:py-10`}>
-      <PageHeader
-        title="NIAT Campus Management"
-        description="Universities and batches students choose from."
-      />
-
       {tabs.length > 1 && (
         <div
           className="drop-no-scrollbar -mx-5 mb-6 flex gap-2 overflow-x-auto px-5 [scrollbar-width:none] sm:mx-0 sm:px-0"
