@@ -13,9 +13,9 @@ const TABS = [
 /**
  * NIAT Campus Management: universities and their batches on one page, one tab
  * each. A tab needs its own permission, the same keys the API checks, so a
- * custom role with only one of them sees only that tab. The open tab and the
- * batch filter live in the URL (`?tab=batches&university=…`), so a refresh or
- * a link from the old pages lands in the same place.
+ * custom role with only one of them sees only that tab. The open tab lives in
+ * the URL (`?tab=batches`), so a refresh or a link from the old pages lands on
+ * the same tab.
  */
 export default function CampusesPage() {
   const { user } = useAuth()
@@ -24,14 +24,8 @@ export default function CampusesPage() {
   const tabs = TABS.filter((tab) => hasPermission(user, tab.permission))
   const requested = searchParams.get('tab')
   const active = tabs.find((tab) => tab.key === requested) || tabs[0]
-  const universityFilter = searchParams.get('university') || ''
 
-  const setParams = (next) => {
-    const params = {}
-    if (next.tab && next.tab !== tabs[0]?.key) params.tab = next.tab
-    if (next.tab === 'batches' && next.university) params.university = next.university
-    setSearchParams(params, { replace: true })
-  }
+  const openTab = (key) => setSearchParams(key === tabs[0]?.key ? {} : { tab: key }, { replace: true })
 
   return (
     <div className={`${WRAP_APP} py-7 md:py-10`}>
@@ -57,7 +51,7 @@ export default function CampusesPage() {
                     ? 'border-muted/50 bg-raised text-ink'
                     : 'border-hairline text-muted hover:border-muted/50 hover:text-ink',
                 ].join(' ')}
-                onClick={() => setParams({ tab: tab.key, university: universityFilter })}
+                onClick={() => openTab(tab.key)}
               >
                 {tab.label}
               </button>
@@ -75,10 +69,7 @@ export default function CampusesPage() {
           {active.key === 'universities' ? (
             <UniversitiesSection />
           ) : (
-            <BatchesSection
-              filterId={universityFilter}
-              onFilterChange={(university) => setParams({ tab: 'batches', university })}
-            />
+            <BatchesSection />
           )}
         </div>
       )}

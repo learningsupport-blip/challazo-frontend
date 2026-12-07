@@ -1,5 +1,5 @@
 import { Fragment, lazy, Suspense } from 'react'
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import {
   ADMIN_BASE,
@@ -81,16 +81,9 @@ function ShellRedirect({ to }) {
   return <Navigate to={adminPath(to, user)} replace />
 }
 
-/**
- * Old University / Batch Management URL → the matching NIAT Campus Management
- * tab. A batch link's `?university=` filter is kept.
- */
+/** Old University / Batch Management URL → the matching NIAT Campus Management tab. */
 function CampusRedirect({ base, tab }) {
-  const { search } = useLocation()
-  const params = new URLSearchParams({ tab })
-  const university = new URLSearchParams(search).get('university')
-  if (tab === 'batches' && university) params.set('university', university)
-  return <Navigate to={`${base}/niat-campuses?${params}`} replace />
+  return <Navigate to={`${base}/niat-campuses?tab=${tab}`} replace />
 }
 
 /** An admin-shell screen that also needs one permission key. */

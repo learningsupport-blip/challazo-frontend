@@ -88,6 +88,24 @@ describe('NIAT Campus Management: Universities', () => {
     )
   })
 
+  it('searches universities by name or location', async () => {
+    const user = renderPage(ADMIN)
+    await screen.findByText('Hyderabad')
+    const search = screen.getByRole('searchbox', { name: 'Search universities' })
+
+    await user.type(search, 'chen')
+    expect(screen.getByText('Chennai')).toBeInTheDocument()
+    expect(screen.queryByText('Hyderabad')).not.toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, 'pune')
+    expect(screen.getByText('No matching universities')).toBeInTheDocument()
+
+    await user.clear(search)
+    expect(screen.getByText('Hyderabad')).toBeInTheDocument()
+    expect(screen.getByText('Chennai')).toBeInTheDocument()
+  })
+
   it('edits with only name and location', async () => {
     const user = renderPage(ADMIN)
     await screen.findByText('Hyderabad')
@@ -120,12 +138,24 @@ describe('NIAT Campus Management: Batches', () => {
     ])
   })
 
-  it('filters by university', async () => {
+  it('searches batches by batch name and by university', async () => {
     const user = renderPage(ADMIN, '/admin/niat-campuses?tab=batches')
     await screen.findByText('2025-2029')
-    await user.selectOptions(screen.getByLabelText(/^Filter by university/), 'u-hyd')
-    await waitFor(() => expect(screen.queryByText('2025-2029')).not.toBeInTheDocument())
+    expect(screen.queryByLabelText(/Filter by university/)).not.toBeInTheDocument()
+    const search = screen.getByRole('searchbox', { name: 'Search batches' })
+
+    await user.type(search, 'chennai')
+    expect(screen.getByText('2025-2029')).toBeInTheDocument()
+    expect(screen.queryByText('2024-2028')).not.toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, '2024')
     expect(screen.getByText('2024-2028')).toBeInTheDocument()
+    expect(screen.queryByText('2025-2029')).not.toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, 'mumbai')
+    expect(screen.getByText('No matching batches')).toBeInTheDocument()
   })
 
   it('sends the selected university, batch name and number of students', async () => {

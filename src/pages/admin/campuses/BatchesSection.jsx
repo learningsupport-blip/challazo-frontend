@@ -12,6 +12,8 @@ import Icon from '../../../components/ui/Icon'
 import Input, { Select } from '../../../components/ui/Input'
 import Modal from '../../../components/ui/Modal'
 import { LoadingBlock } from '../../../components/ui/Spinner'
+import { matchesSearch } from './matchesSearch'
+import SearchBox from './SearchBox'
 import { formatCount } from '../../../utils/format'
 import { MAX_STUDENT_COUNT, parseStudentCount } from '../../../utils/validators'
 
@@ -21,19 +23,19 @@ const universityLabel = (university) =>
   university?.display_label || university?.name || 'This university'
 
 /**
- * Batches of every university in one table, or of one university when the
- * filter is set.
+ * Batches of every university in one table, with a search over batch and
+ * university names.
  *
- * The API only lists batches per university, so "All universities" reads each
- * campus's list side by side and joins them in campus order. The result is
- * cached under its own key (filter + campus ids) and tagged with that key, so
- * rows from a previous filter are never shown under the new one. Every write
- * drops all batch caches, including the per-campus lists the profile form
- * reads, so a new batch is offered to students straight away.
+ * The API only lists batches per university, so this reads each campus's list
+ * side by side and joins them in campus order. The result is cached under its
+ * own key (the campus ids) and tagged with that key, so rows for an older
+ * campus list are never shown. Every write drops all batch caches, including
+ * the per-campus lists the profile form reads, so a new batch is offered to
+ * students straight away.
  *
  * Written without try/finally so the React Compiler can memoise the table.
  */
-export default function BatchesSection({ filterId, onFilterChange }) {
+export default function BatchesSection() {
   const {
     data: universityData,
     loading: universitiesLoading,
@@ -45,11 +47,9 @@ export default function BatchesSection({ filterId, onFilterChange }) {
   const universities = Array.isArray(universityData) ? universityData : []
   const byId = new Map(universities.map((entry) => [String(entry.id), entry]))
 
-  // A stale id in the URL (university since deleted) counts as "all".
-  const filtered = byId.has(filterId) ? byId.get(filterId) : null
-  const targets = filtered ? [filtered] : universities
+  const targets = universities
   const listKey = universityData
-    ? `batches:campus-page:${filtered ? filtered.id : 'all'}:${targets.map((u) => u.id).join(',')}`
+    ? `batches:campus-page:${targets.map((u) => u.id).join(',')}`
     : null
 
   const { data, loading, error, reload } = useAsync(
@@ -73,6 +73,7 @@ export default function BatchesSection({ filterId, onFilterChange }) {
     (universitiesLoading && !universityData) ||
     (targets.length > 0 && !batchesError && (!current || (loading && !data)))
 
+  const [query, setQuery] = useState('')
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState({ university_id: '', name: '', strength: '' })
   const [formError, setFormError] = useState('')
@@ -81,8 +82,7 @@ export default function BatchesSection({ filterId, onFilterChange }) {
 
   const openCreate = () => {
     setEditing({})
-    // Adding while filtered: start on that university.
-    setForm({ university_id: filtered ? String(filtered.id) : '', name: '', strength: '' })
+    setForm({ university_id: '', name: '', strength: '' })
     setFormError('')
   }
 
@@ -189,9 +189,14 @@ export default function BatchesSection({ filterId, onFilterChange }) {
     return university ? universityLabel(university) : batch.university_name || '—'
   }
 
+  const shown = batches.filter((batch) => matchesSearch(query, batch.name, campusOf(batch)))
+
   return (
     <section aria-label="Batches">
-      <div className="mb-4 flex flex-wrap items-center justify-end gap-3">{addButton}</div>
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <SearchBox label="Search batches" value={query} onChange={setQuery} />
+        {addButton}
+      </div>
 
       {universitiesError && (
         <div className="mb-6">
@@ -200,22 +205,6 @@ export default function BatchesSection({ filterId, onFilterChange }) {
           </Alert>
         </div>
       )}
-
-      <div className="mb-6 w-full sm:max-w-[420px]">
-        <Select
-          label="Filter by university"
-          value={filtered ? String(filtered.id) : ''}
-          onChange={(event) => onFilterChange(event.target.value)}
-          disabled={universitiesLoading && !universityData}
-        >
-          <option value="">All universities</option>
-          {universities.map((entry) => (
-            <option key={entry.id} value={String(entry.id)}>
-              {universityLabel(entry)}
-            </option>
-          ))}
-        </Select>
-      </div>
 
       {!universitiesLoading && !universitiesError && !universities.length ? (
         <Card>
@@ -233,6 +222,16 @@ export default function BatchesSection({ filterId, onFilterChange }) {
         </Alert>
       ) : batchesLoading ? (
         <LoadingBlock label="Loading batches…" />
+      ) : batches.length && !shown.length ? (
+        <Card>
+          <CardBody>
+            <EmptyState
+              icon="search"
+              title="No matching batches"
+              description={`No batch or university matches “${query.trim()}”.`}
+            />
+          </CardBody>
+        </Card>
       ) : batches.length ? (
         <div className="table-wrap">
           <table className="table">
@@ -245,7 +244,7 @@ export default function BatchesSection({ filterId, onFilterChange }) {
               </tr>
             </thead>
             <tbody>
-              {batches.map((batch) => (
+              {shown.map((batch) => (
                 <tr key={batch.id}>
                   <td>{campusOf(batch)}</td>
                   <td style={{ fontWeight: 600 }}>{batch.name}</td>
@@ -284,11 +283,7 @@ export default function BatchesSection({ filterId, onFilterChange }) {
             <EmptyState
               icon="calendar"
               title="No batches yet"
-              description={
-                filtered
-                  ? `Students cannot register under ${universityLabel(filtered)} until it has a batch.`
-                  : 'Add a batch so students can pick it when they register.'
-              }
+              description="Add a batch so students can pick it when they register."
               action={addButton}
             />
           </CardBody>

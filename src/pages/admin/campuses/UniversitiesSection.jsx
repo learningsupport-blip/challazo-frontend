@@ -11,6 +11,8 @@ import Icon from '../../../components/ui/Icon'
 import Input from '../../../components/ui/Input'
 import Modal from '../../../components/ui/Modal'
 import { LoadingBlock } from '../../../components/ui/Spinner'
+import { matchesSearch } from './matchesSearch'
+import SearchBox from './SearchBox'
 
 const EMPTY_FORM = { name: '', location: '' }
 
@@ -37,7 +39,12 @@ export default function UniversitiesSection() {
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(null)
 
+  const [query, setQuery] = useState('')
+
   const universities = Array.isArray(data) ? data : []
+  const shown = universities.filter((university) =>
+    matchesSearch(query, university.name, university.location, university.display_label),
+  )
 
   const openCreate = () => {
     setEditing({})
@@ -114,7 +121,10 @@ export default function UniversitiesSection() {
 
   return (
     <section aria-label="Universities">
-      <div className="mb-4 flex flex-wrap items-center justify-end gap-3">{addButton}</div>
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <SearchBox label="Search universities" value={query} onChange={setQuery} />
+        {addButton}
+      </div>
 
       {error && (
         <div className="mb-6">
@@ -126,6 +136,16 @@ export default function UniversitiesSection() {
 
       {loading && !data ? (
         <LoadingBlock label="Loading universities…" />
+      ) : universities.length && !shown.length ? (
+        <Card>
+          <CardBody>
+            <EmptyState
+              icon="search"
+              title="No matching universities"
+              description={`No university name or location matches “${query.trim()}”.`}
+            />
+          </CardBody>
+        </Card>
       ) : universities.length ? (
         <div className="table-wrap">
           <table className="table">
@@ -137,7 +157,7 @@ export default function UniversitiesSection() {
               </tr>
             </thead>
             <tbody>
-              {universities.map((university) => (
+              {shown.map((university) => (
                 <tr key={university.id}>
                   <td>
                     <div style={{ fontWeight: 600 }}>{university.name}</div>
