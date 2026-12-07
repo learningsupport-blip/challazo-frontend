@@ -74,6 +74,8 @@ export default function BatchesSection() {
     (targets.length > 0 && !batchesError && (!current || (loading && !data)))
 
   const [query, setQuery] = useState('')
+  // '' = all universities.
+  const [universityFilter, setUniversityFilter] = useState('')
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState({ university_id: '', name: '', strength: '' })
   const [formError, setFormError] = useState('')
@@ -82,7 +84,8 @@ export default function BatchesSection() {
 
   const openCreate = () => {
     setEditing({})
-    setForm({ university_id: '', name: '', strength: '' })
+    // Adding while filtered: start on that university.
+    setForm({ university_id: filterId, name: '', strength: '' })
     setFormError('')
   }
 
@@ -189,12 +192,34 @@ export default function BatchesSection() {
     return university ? universityLabel(university) : batch.university_name || '—'
   }
 
-  const shown = batches.filter((batch) => matchesSearch(query, batch.name, campusOf(batch)))
+  // A university since deleted counts as "all".
+  const filterId = byId.has(universityFilter) ? universityFilter : ''
+  const shown = batches.filter(
+    (batch) =>
+      (!filterId || String(batch.university_id) === filterId) &&
+      matchesSearch(query, batch.name, campusOf(batch)),
+  )
 
   return (
     <section aria-label="Batches">
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <SearchBox label="Search batches" value={query} onChange={setQuery} />
+        <SearchBox
+          label="Search batches"
+          value={query}
+          onChange={setQuery}
+          filter={{
+            label: 'Filter by university',
+            value: filterId,
+            onChange: setUniversityFilter,
+            options: [
+              { value: '', label: 'All universities' },
+              ...universities.map((entry) => ({
+                value: String(entry.id),
+                label: universityLabel(entry),
+              })),
+            ],
+          }}
+        />
         {addButton}
       </div>
 
@@ -228,7 +253,11 @@ export default function BatchesSection() {
             <EmptyState
               icon="search"
               title="No matching batches"
-              description={`No batch or university matches “${query.trim()}”.`}
+              description={
+                query.trim()
+                  ? `No batch or university matches “${query.trim()}”.`
+                  : `${universityLabel(byId.get(filterId))} has no batches yet.`
+              }
             />
           </CardBody>
         </Card>

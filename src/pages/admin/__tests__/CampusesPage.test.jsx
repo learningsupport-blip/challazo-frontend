@@ -141,7 +141,6 @@ describe('NIAT Campus Management: Batches', () => {
   it('searches batches by batch name and by university', async () => {
     const user = renderPage(ADMIN, '/admin/niat-campuses?tab=batches')
     await screen.findByText('2025-2029')
-    expect(screen.queryByLabelText(/Filter by university/)).not.toBeInTheDocument()
     const search = screen.getByRole('searchbox', { name: 'Search batches' })
 
     await user.type(search, 'chennai')
@@ -156,6 +155,38 @@ describe('NIAT Campus Management: Batches', () => {
     await user.clear(search)
     await user.type(search, 'mumbai')
     expect(screen.getByText('No matching batches')).toBeInTheDocument()
+  })
+
+  it('has the university filter and the search in one bar, and both apply together', async () => {
+    batchesApi.list.mockImplementation(async (id) =>
+      id === 'u-hyd'
+        ? [
+            ...BATCHES['u-hyd'],
+            { id: 'b-3', university_id: 'u-hyd', name: '2025-2029', total_students: 30 },
+          ]
+        : BATCHES[id] || [],
+    )
+    const user = renderPage(ADMIN, '/admin/niat-campuses?tab=batches')
+    await screen.findByText('2024-2028')
+
+    const bar = screen.getByRole('search')
+    const filter = within(bar).getByRole('combobox', { name: 'Filter by university' })
+    const search = within(bar).getByRole('searchbox', { name: 'Search batches' })
+
+    await user.selectOptions(filter, 'u-hyd')
+    expect(screen.getByText('2024-2028')).toBeInTheDocument()
+    // Only the Hyderabad 2025-2029, not the Chennai one.
+    expect(screen.getAllByText('2025-2029')).toHaveLength(1)
+    expect(within(screen.getByRole('table')).queryByText('NIAT, Chennai')).not.toBeInTheDocument()
+
+    await user.type(search, '2025')
+    const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toHaveTextContent('NIAT, Hyderabad')
+    expect(rows[0]).toHaveTextContent('2025-2029')
+
+    await user.selectOptions(filter, '')
+    expect(within(screen.getByRole('table')).getAllByRole('row').slice(1)).toHaveLength(2)
   })
 
   it('sends the selected university, batch name and number of students', async () => {
