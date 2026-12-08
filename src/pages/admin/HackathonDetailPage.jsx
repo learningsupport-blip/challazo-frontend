@@ -327,6 +327,17 @@ export default function HackathonDetailPage() {
               <Icon name="clock" size={17} />
               {duration ? `${duration} event days` : 'Schedule announced'}
             </span>
+            {hackathon.documents_url && (
+              <a
+                className="inline-flex items-center gap-2 underline-offset-4 hover:underline"
+                href={hackathon.documents_url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <Icon name="file" size={17} />
+                Documents
+              </a>
+            )}
           </div>
         </div>
       </section>

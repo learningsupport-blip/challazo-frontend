@@ -118,6 +118,7 @@ const EMPTY_FORM = {
   start_time: DEFAULT_START_TIME,
   end_time: DEFAULT_END_TIME,
   hackathon_url: '',
+  documents_url: '',
   guidelines: '',
   evaluator_guidelines: '',
   working_demo_video_required: true,
@@ -185,6 +186,7 @@ const BASICS_FIELDS = [
   'end_date',
   'end_time',
   'hackathon_url',
+  'documents_url',
 ]
 const GUIDELINE_FIELDS = ['guidelines', 'evaluator_guidelines']
 /** Fields written in the rich-text editor: blank means no words, and the
@@ -239,6 +241,7 @@ function createInitialForm(initialValue) {
     start_time: normalizeTime(initialValue.start_time, DEFAULT_START_TIME),
     end_time: normalizeTime(initialValue.end_time, DEFAULT_END_TIME),
     hackathon_url: initialValue.hackathon_url || '',
+    documents_url: initialValue.documents_url || '',
     guidelines: initialValue.guidelines || '',
     evaluator_guidelines: initialValue.evaluator_guidelines || '',
     working_demo_video_required: initialValue.working_demo_video_required !== false,
@@ -324,12 +327,13 @@ function validate(
     // Same day: the end may be the same minute, never earlier.
     errors.end_time = 'End time must be at or after the start time'
   }
-  if (form.hackathon_url.trim()) {
+  for (const field of ['hackathon_url', 'documents_url']) {
+    if (!form[field].trim()) continue
     try {
-      const url = new URL(form.hackathon_url.trim())
+      const url = new URL(form[field].trim())
       if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Unsupported URL')
     } catch {
-      errors.hackathon_url = 'Enter a complete URL beginning with http:// or https://'
+      errors[field] = 'Enter a complete URL beginning with http:// or https://'
     }
   }
 
@@ -441,6 +445,7 @@ function cleanForm(form) {
     name: form.name.trim(),
     description: form.description.trim(),
     hackathon_url: form.hackathon_url.trim(),
+    documents_url: form.documents_url.trim(),
     start_time: timeOf(form, 'start'),
     end_time: timeOf(form, 'end'),
     guidelines: form.guidelines.trim(),
@@ -865,6 +870,7 @@ export default function HackathonForm({
       onSubmit({
         ...cleaned,
         hackathon_url: cleaned.hackathon_url || undefined,
+        documents_url: cleaned.documents_url || undefined,
         timeline: cleaned.timeline.length ? cleaned.timeline : undefined,
         banner: banner || undefined,
       })
@@ -883,6 +889,9 @@ export default function HackathonForm({
     }
     if (cleaned.hackathon_url !== initialForm.hackathon_url.trim()) {
       changes.hackathon_url = cleaned.hackathon_url
+    }
+    if (cleaned.documents_url !== initialForm.documents_url.trim()) {
+      changes.documents_url = cleaned.documents_url
     }
     const normalizedInitialTimeline = initialForm.timeline.map((round) => ({
       title: round.title.trim(),
@@ -1016,6 +1025,16 @@ export default function HackathonForm({
             value={form.hackathon_url}
             onChange={update('hackathon_url')}
             error={errors.hackathon_url}
+          />
+          <Input
+            label="Documents link"
+            type="url"
+            maxLength={2000}
+            hint="Optional · Google Docs or Drive link"
+            placeholder="https://docs.google.com/..."
+            value={form.documents_url}
+            onChange={update('documents_url')}
+            error={errors.documents_url}
           />
         </CardBody>
       </Card>
