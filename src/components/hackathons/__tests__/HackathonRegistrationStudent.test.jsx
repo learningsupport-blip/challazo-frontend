@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import StudentHackathonCard from '../StudentHackathonCard'
@@ -14,6 +14,7 @@ vi.mock('../../../api/hackathons', () => ({
   hackathonsApi: {
     get: vi.fn(),
     register: vi.fn(),
+    cancelRegistration: vi.fn(),
     participation: vi.fn(),
     enrollSolo: vi.fn(),
     createTeam: vi.fn(),
@@ -69,8 +70,14 @@ beforeEach(() => {
   clearQueryCache()
   window.scrollTo = vi.fn()
   hackathonsApi.register.mockResolvedValue({ id: 'h1_u1', hackathon_id: 'h1', user_id: 'u1' })
+  hackathonsApi.cancelRegistration.mockResolvedValue(undefined)
   hackathonsApi.participation.mockResolvedValue(CHOOSE_ROLE)
 })
+
+/** The card's main button text (a span inside the card link). */
+function cardAction() {
+  return screen.getByText(/^(View & register|Continue to hackathon|View details|View hackathon)$/)
+}
 
 function renderCard(fields) {
   const user = userEvent.setup()
@@ -120,6 +127,34 @@ describe('Student card: registration', () => {
     expect(screen.queryByRole('button', { name: 'Register' })).not.toBeInTheDocument()
     expect(screen.queryByText('Registered')).not.toBeInTheDocument()
     expect(screen.queryByText(/not eligible/)).not.toBeInTheDocument()
+  })
+
+  it('has no Cancel registration button on the card', () => {
+    renderCard(REGISTERED)
+    expect(screen.queryByRole('button', { name: 'Cancel registration' })).not.toBeInTheDocument()
+  })
+})
+
+describe('Student card: main button text', () => {
+  it.each([
+    ['eligible and not registered', REGISTER_OPEN, 'View & register'],
+    ['registered', REGISTERED, 'Continue to hackathon'],
+    ['not eligible', notEligible('CAMPUS_NOT_ELIGIBLE'), 'View details'],
+    ['an old hackathon', OLD, 'View hackathon'],
+  ])('reads right when %s', (_, fields, label) => {
+    renderCard(fields)
+    expect(cardAction()).toHaveTextContent(label)
+  })
+
+  it('changes to Continue to hackathon after registering from the card', async () => {
+    const user = renderCard(REGISTER_OPEN)
+    await user.click(screen.getByRole('button', { name: 'Register' }))
+    await waitFor(() => expect(cardAction()).toHaveTextContent('Continue to hackathon'))
+  })
+
+  it('keeps the same link to the hackathon', () => {
+    renderCard(REGISTERED)
+    expect(screen.getByRole('link', { name: 'Spring Build' })).toHaveAttribute('href', '/hackathons/h1')
   })
 })
 
@@ -202,5 +237,69 @@ describe('Detail page: registration', () => {
     renderDetail(REGISTERED)
     expect(await screen.findByRole('button', { name: 'I am Team Leader' })).toBeEnabled()
     expect(screen.getByText('Registered')).toBeInTheDocument()
+  })
+
+  it('cancels after Yes and goes back to Register with actions locked', async () => {
+    const user = renderDetail(REGISTERED)
+    expect(await screen.findByRole('button', { name: 'I am Team Leader' })).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: 'Cancel registration' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent('Cancel your registration for this hackathon?')
+    await user.click(within(dialog).getByRole('button', { name: 'Yes' }))
+
+    expect(hackathonsApi.cancelRegistration).toHaveBeenCalledWith('h1')
+    expect(await screen.findByRole('button', { name: 'Register' })).toBeInTheDocument()
+    expect(screen.queryByText('Registered')).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'I am Team Leader' })).toBeDisabled())
+  })
+
+  it('does nothing when the student picks No', async () => {
+    const user = renderDetail(REGISTERED)
+    await user.click(await screen.findByRole('button', { name: 'Cancel registration' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'No' }))
+    expect(hackathonsApi.cancelRegistration).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByText('Registered')).toBeInTheDocument()
+  })
+
+  it('explains REGISTRATION_IN_USE and stays registered', async () => {
+    hackathonsApi.cancelRegistration.mockRejectedValue(apiError('REGISTRATION_IN_USE'))
+    const user = renderDetail(REGISTERED)
+    await user.click(await screen.findByRole('button', { name: 'Cancel registration' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Yes' }))
+    expect(
+      await screen.findByText("You can't cancel after joining a team or submitting."),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Registered')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'I am Team Leader' })).toBeEnabled()
+  })
+})
+
+describe('Detail page: documents link', () => {
+  function renderDetail(fields) {
+    hackathonsApi.get.mockResolvedValue({ ...BASE, timeline: [TEAM_ROUND], ...OLD, ...fields })
+    render(
+      <MemoryRouter initialEntries={['/hackathons/h1']}>
+        <Routes>
+          <Route path="/hackathons/:hackathonId" element={<HackathonDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+  }
+
+  it('shows Documents in a new tab when set', async () => {
+    renderDetail({ documents_url: 'https://docs.google.com/document/d/abc' })
+    const link = await screen.findByRole('link', { name: 'Documents' })
+    expect(link).toHaveAttribute('href', 'https://docs.google.com/document/d/abc')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  it.each([['empty', ''], ['missing', undefined]])('shows nothing when %s', async (_, value) => {
+    renderDetail({ documents_url: value })
+    expect(await screen.findByRole('heading', { name: 'Spring Build' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Documents' })).not.toBeInTheDocument()
   })
 })

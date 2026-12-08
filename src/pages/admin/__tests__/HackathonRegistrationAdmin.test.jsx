@@ -6,6 +6,7 @@ import HackathonFormPage from '../HackathonFormPage'
 import RegistrationSettingsPanel from '../../../components/hackathons/RegistrationSettingsPanel'
 import RegistrationsPanel from '../../../components/hackathons/RegistrationsPanel'
 import DraftsInbox from '../../../components/hackathons/DraftsInbox'
+import HackathonForm from '../../../components/hackathons/HackathonForm'
 import { hackathonsApi } from '../../../api/hackathons'
 import { productsApi } from '../../../api/products'
 import { batchesApi, universitiesApi } from '../../../api/universities'
@@ -25,6 +26,7 @@ vi.mock('../../../api/hackathons', () => ({
     updateRegistrationSettings: vi.fn(),
     registrations: vi.fn(),
     exportRegistrations: vi.fn(),
+    removeRegistration: vi.fn(),
   },
 }))
 vi.mock('../../../api/products', async (importActual) => ({
@@ -349,6 +351,7 @@ describe('Admin: Registrations list', () => {
       page_size: 20,
     }))
     hackathonsApi.exportRegistrations.mockResolvedValue('registrations.csv')
+    hackathonsApi.removeRegistration.mockResolvedValue(undefined)
   })
 
   function renderList() {
@@ -361,7 +364,7 @@ describe('Admin: Registrations list', () => {
     renderList()
     expect(await screen.findByText('Student 1')).toBeInTheDocument()
     const headers = screen.getAllByRole('columnheader').map((th) => th.textContent)
-    expect(headers).toEqual(['Name', 'Email', 'Product', 'Campus', 'Batch', 'Registered on'])
+    expect(headers).toEqual(['Name', 'Email', 'Product', 'Campus', 'Batch', 'Registered on', 'Actions'])
     expect(screen.getByText('45')).toBeInTheDocument()
     expect(screen.getByText(/registered/, { selector: 'p' })).toHaveTextContent('45 registered')
     expect(screen.getByText('Page 1 of 3')).toBeInTheDocument()
@@ -407,5 +410,161 @@ describe('Admin: Registrations list', () => {
       university_id: 'u-hyd',
       batch_id: 'b-1',
     })
+  })
+})
+
+describe('Admin: remove a registration', () => {
+  const ROW = (fields) => ({
+    product_name: 'NIAT Program',
+    university: 'NIAT, Hyderabad',
+    batch_name: '2024-2028',
+    registered_at: '2026-12-08T10:00:00+05:30',
+    has_team: false,
+    has_submission: false,
+    ...fields,
+  })
+  const ASHA = ROW({ id: 'h1_u1', user_id: 'u1', name: 'Asha', email: 'asha@example.com' })
+  const RAVI = ROW({ id: 'h1_u2', user_id: 'u2', name: 'Ravi', email: 'ravi@example.com', has_team: true })
+  const MEERA = ROW({ id: 'h1_u3', user_id: 'u3', name: 'Meera', email: 'meera@example.com', has_submission: true })
+  const IN_USE_HINT = "Can't remove: already joined a team or submitted"
+
+  let rows
+  beforeEach(() => {
+    rows = [ASHA, RAVI, MEERA]
+    hackathonsApi.registrations.mockImplementation(async () => ({
+      items: rows,
+      total: rows.length,
+      page: 1,
+      page_size: 20,
+    }))
+    hackathonsApi.removeRegistration.mockImplementation(async (_id, userId) => {
+      rows = rows.filter((row) => row.user_id !== userId)
+    })
+  })
+
+  function renderList() {
+    const user = userEvent.setup()
+    render(<RegistrationsPanel hackathonId="h1" />)
+    return user
+  }
+
+  const removeButton = (name) => screen.getByRole('button', { name: `Remove ${name}'s registration` })
+
+  it('confirms, calls the API, and reloads the list and count', async () => {
+    const user = renderList()
+    await screen.findByText('Asha')
+    expect(screen.getByText(/registered/, { selector: 'p' })).toHaveTextContent('3 registered')
+
+    await user.click(removeButton('Asha'))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent("Remove Asha's registration?")
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }))
+
+    expect(hackathonsApi.removeRegistration).toHaveBeenCalledWith('h1', 'u1')
+    await waitFor(() => expect(screen.queryByText('Asha')).not.toBeInTheDocument())
+    expect(screen.getByText(/registered/, { selector: 'p' })).toHaveTextContent('2 registered')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('does nothing when the admin cancels', async () => {
+    const user = renderList()
+    await screen.findByText('Asha')
+    await user.click(removeButton('Asha'))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+    expect(hackathonsApi.removeRegistration).not.toHaveBeenCalled()
+    expect(screen.getByText('Asha')).toBeInTheDocument()
+  })
+
+  it('disables Remove with a hint when the student has a team or a submission', async () => {
+    renderList()
+    await screen.findByText('Asha')
+    expect(removeButton('Asha')).toBeEnabled()
+    expect(removeButton('Ravi')).toBeDisabled()
+    expect(removeButton('Meera')).toBeDisabled()
+    expect(screen.getAllByText(IN_USE_HINT)).toHaveLength(2)
+    expect(removeButton('Ravi').parentElement).toHaveAttribute('title', IN_USE_HINT)
+  })
+
+  it('shows the REGISTRATION_IN_USE message and keeps the row', async () => {
+    hackathonsApi.removeRegistration.mockRejectedValue(apiError('REGISTRATION_IN_USE'))
+    const user = renderList()
+    await screen.findByText('Asha')
+    await user.click(removeButton('Asha'))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
+    expect(
+      await screen.findByText("You can't cancel after joining a team or submitting."),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Asha')).toBeInTheDocument()
+  })
+})
+
+describe('Create and edit: Documents link', () => {
+  it('saves the link on the draft with the basics', async () => {
+    hackathonsApi.getDraft.mockResolvedValue({ ...DRAFT, current_step: 'basics', completed_steps: [] })
+    const user = renderWizard()
+    const input = await screen.findByLabelText(/Documents link/)
+    expect(input).toHaveAttribute('placeholder', 'https://docs.google.com/...')
+    expect(screen.getByText('Optional · Google Docs or Drive link')).toBeInTheDocument()
+
+    await user.type(input, 'https://docs.google.com/document/d/abc')
+    await saveAndContinue(user)
+    await waitFor(() => expect(hackathonsApi.patchDraft).toHaveBeenCalledTimes(1))
+    expect(hackathonsApi.patchDraft.mock.calls[0][1]).toMatchObject({
+      hackathon_url: '',
+      documents_url: 'https://docs.google.com/document/d/abc',
+      current_step: 'guidelines',
+    })
+  })
+
+  it('loads the saved link when a draft is reopened', async () => {
+    hackathonsApi.getDraft.mockResolvedValue({
+      ...DRAFT,
+      current_step: 'basics',
+      documents_url: 'https://drive.google.com/drive/folders/x',
+    })
+    renderWizard()
+    expect(await screen.findByLabelText(/Documents link/)).toHaveValue('https://drive.google.com/drive/folders/x')
+  })
+
+  function renderEdit(onSubmit = vi.fn()) {
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter>
+        <HackathonForm
+          initialValue={{ ...DRAFT, id: 'h1', documents_url: 'https://docs.google.com/old' }}
+          onSubmit={onSubmit}
+        />
+      </MemoryRouter>,
+    )
+    return user
+  }
+
+  it('refuses a link that is not http(s) when editing', async () => {
+    const user = renderEdit()
+    const input = await screen.findByLabelText(/Documents link/)
+    await user.clear(input)
+    await user.type(input, 'docs.google.com/abc')
+    await saveAndContinue(user)
+    expect(
+      await screen.findByText('Enter a complete URL beginning with http:// or https://'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { current: 'step' })).toHaveTextContent('Basics')
+  })
+
+  it('sends only the changed link when editing a hackathon', async () => {
+    const onSubmit = vi.fn()
+    const user = renderEdit(onSubmit)
+    const input = await screen.findByLabelText(/Documents link/)
+    expect(input).toHaveValue('https://docs.google.com/old')
+    await user.clear(input)
+    await user.type(input, 'https://docs.google.com/new')
+    // Step through to the review step.
+    for (let i = 0; i < 8 && !screen.queryByRole('button', { name: 'Save changes' }); i += 1) {
+      await saveAndContinue(user)
+    }
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ documents_url: 'https://docs.google.com/new' })
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('hackathon_url')
   })
 })
