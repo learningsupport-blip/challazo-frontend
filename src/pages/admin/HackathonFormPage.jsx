@@ -10,18 +10,6 @@ import Button from '../../components/ui/Button'
 import Icon from '../../components/ui/Icon'
 import { LoadingBlock } from '../../components/ui/Spinner'
 import { trackEvent } from '../../lib/logrocket'
-import { useAdminPath } from '../../hooks/useAdminPath'
-import { serverCompletedSteps, serverStep } from '../../components/hackathons/draftSteps'
-import { participationErrorMessage } from '../../components/hackathons/errorCodes'
-
-/** The API's own default for a new hackathon: required, every campus and batch. */
-function isDefaultRegistration(registration) {
-  return (
-    registration.registration_required !== false &&
-    !registration.eligible_university_ids?.length &&
-    !registration.eligible_batch_ids?.length
-  )
-}
 
 /**
  * Hosts the hackathon wizard in two modes.
@@ -83,7 +71,6 @@ export default function HackathonFormPage({ draftFlow = false }) {
 /** Loads one hackathon (edit) or one draft (create), then hosts the wizard. */
 function HackathonEditor({ hackathonId, draftId }) {
   const navigate = useNavigate()
-  const toAdminPath = useAdminPath()
   const editing = !!hackathonId
 
   const [submitting, setSubmitting] = useState(false)
@@ -129,13 +116,12 @@ function HackathonEditor({ hackathonId, draftId }) {
     }
     await hackathonsApi.patchDraft(draftId, {
       ...patch,
-      // The API only knows its own step keys ("Who can join" is wizard only).
-      current_step: serverStep(currentStep),
-      completed_steps: serverCompletedSteps(completedSteps),
+      current_step: currentStep,
+      completed_steps: completedSteps,
     })
   }
 
-  const publish = async ({ registration } = {}) => {
+  const publish = async () => {
     const hackathon = await hackathonsApi.publishDraft(draftId)
     // The detail page lives at /hackathons/:id — there is no
     // /admin/hackathons/:id route, and sending the admin there after a
@@ -144,29 +130,6 @@ function HackathonEditor({ hackathonId, draftId }) {
     // rather than navigating to /hackathons/undefined.
     const publishedId = hackathon?.id || hackathon?.hackathon_id || ''
     trackEvent('Hackathon Created', { hackathonId: String(publishedId), fromDraft: true })
-
-    // A new hackathon starts with registration required for every campus and
-    // batch; save the wizard's choice only when it differs. The hackathon
-    // already exists, so a failure sends the admin to Settings to finish it.
-    if (publishedId && registration && !isDefaultRegistration(registration)) {
-      const saved = await hackathonsApi
-        .updateRegistrationSettings(publishedId, {
-          registration_required: registration.registration_required,
-          eligible_university_ids: registration.eligible_university_ids,
-          eligible_batch_ids: registration.eligible_batch_ids,
-        })
-        .catch((err) => {
-          navigate(toAdminPath(`/admin/hackathons/${publishedId}/settings`), {
-            replace: true,
-            state: {
-              registrationNotSaved: true,
-              registrationError: participationErrorMessage(err, ''),
-            },
-          })
-          return null
-        })
-      if (!saved) return
-    }
     navigate(publishedId ? `/hackathons/${publishedId}` : '/hackathons', { replace: true })
   }
 

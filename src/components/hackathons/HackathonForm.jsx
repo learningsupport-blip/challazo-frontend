@@ -20,7 +20,7 @@ import Input, { Select, Textarea } from '../ui/Input'
 import RichTextEditor from '../ui/RichTextEditor'
 import { isRichTextEmpty } from '../../lib/richText'
 import { hackathonsApi } from '../../api/hackathons'
-import { draftErrorStep, participationErrorMessage } from './errorCodes'
+import { draftErrorStep, participationErrorCode, participationErrorMessage } from './errorCodes'
 import {
   DRAFT_STEPS,
   draftStepFields,
@@ -132,7 +132,7 @@ const SCALAR_FIELDS = ['name', 'description', 'start_date', 'end_date', 'guideli
 const PATCH_SCALAR_FIELDS = [...SCALAR_FIELDS, 'evaluator_guidelines', 'start_time', 'end_time']
 const FORM_STEPS = DRAFT_STEPS
 const REVIEW_INDEX = FORM_STEPS.length - 1
-const ELIGIBILITY_INDEX = draftStepIndex('eligibility')
+const ELIGIBILITY_INDEX = draftStepIndex('who_can_join')
 const NO_JOIN_OPTIONS = { products: [], campuses: [] }
 
 /**
@@ -164,13 +164,19 @@ async function loadJoinOptions() {
   return { products: Array.isArray(products) ? products : [], campuses }
 }
 
-/** Draft products as the wizard's "Who can join" form; registration starts on. */
+/** The draft's "Who can join" values; a new draft starts open, with registration on. */
 function initialJoinForm(initialValue) {
   return registrationFormFrom({
     all_products: initialValue?.all_products,
     product_ids: initialValue?.product_ids,
+    registration_required: initialValue?.registration_required,
+    eligible_university_ids: initialValue?.eligible_university_ids,
+    eligible_batch_ids: initialValue?.eligible_batch_ids,
   })
 }
+
+/** 422 codes about products, campuses or batches: the "Who can join" step's. */
+const JOIN_ERROR_CODES = ['CAMPUS_NOT_NIAT', 'UNKNOWN_BATCH', 'BATCH_NOT_IN_CAMPUSES', 'INVALID_PRODUCTS']
 const BASICS_FIELDS = [
   'name',
   'description',
@@ -780,13 +786,12 @@ export default function HackathonForm({
     setSavingStep(true)
     setStepError('')
     try {
-      // "Who can join" keeps its own form; only the products go on the draft.
-      const joinBody = registrationPayload(joinForm, joinOptions.products, joinOptions.campuses)
+      // "Who can join" keeps its own form state; it is saved like any step.
       await onSaveStep?.({
         stepKey,
         patch:
-          stepKey === 'eligibility'
-            ? { all_products: joinBody.all_products, product_ids: joinBody.product_ids }
+          stepKey === 'who_can_join'
+            ? registrationPayload(joinForm, joinOptions.products, joinOptions.campuses)
             : draftPatch(stepKey, form),
         currentStep: FORM_STEPS[nextIndex].key,
         completedSteps: nextCompleted,
@@ -795,7 +800,7 @@ export default function HackathonForm({
       setCompletedSteps(nextCompleted)
       moveToStep(nextIndex)
     } catch (err) {
-      setStepError(err.message || 'Could not save this section. Try again.')
+      setStepError(participationErrorMessage(err, 'Could not save this section. Try again.'))
       setErrors((current) => ({ ...current, ...roundTeamSizeErrors(err) }))
     } finally {
       setSavingStep(false)
@@ -821,14 +826,14 @@ export default function HackathonForm({
     setSavingStep(true)
     setStepError('')
     try {
-      // Products are already on the draft; the rest is saved after publish.
-      await onPublish?.({
-        registration: registrationPayload(joinForm, joinOptions.products, joinOptions.campuses),
-      })
+      await onPublish?.()
     } catch (err) {
-      const blamed = draftErrorStep(err)
+      // A campus or batch may have changed since the step was saved.
+      const blamed =
+        draftErrorStep(err) ||
+        (JOIN_ERROR_CODES.includes(participationErrorCode(err)) ? 'who_can_join' : '')
       if (blamed) moveToStep(draftStepIndex(blamed))
-      setStepError(err.message || 'The draft could not be published.')
+      setStepError(participationErrorMessage(err, 'The draft could not be published.'))
       setErrors((current) => ({ ...current, ...roundTeamSizeErrors(err) }))
     } finally {
       setSavingStep(false)

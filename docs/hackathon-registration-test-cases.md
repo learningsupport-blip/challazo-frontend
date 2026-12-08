@@ -31,8 +31,10 @@ These steps check hackathon registration and eligibility in a browser: the "Who 
 | CR-08 | Nothing picked | Untick **All products** and leave every product unticked. Click **Save and continue**, then **Publish hackathon**. | Publishing stops on **Who can join** with "Select at least one product, or choose all products". |
 | CR-09 | Publish with limits | Fill all steps. In **Who can join**, pick NIAT Program, campus Hyderabad, batch 2024-2028. Publish. | The hackathon opens. In **Settings → Registration** the same choices are ticked. |
 | CR-10 | Registration off | Create another hackathon with **Registration required** unticked. Publish. | **Settings → Registration** shows it unticked. Students can enroll without registering. |
-| CR-11 | Draft keeps products | In a new draft, pick products on **Who can join**, click **Save and continue**, then reload the page. | Products are kept. Note: the registration switch, campuses and batches go back to their defaults after a reload, because the draft does not store them. Set them again before publishing. |
-| CR-12 | Edit mode | Open an existing hackathon → **Edit** → **Who can join**. | It says to change products and registration in **Settings → Registration**, with a link there. |
+| CR-11 | Draft keeps the step | In a new draft, on **Who can join** pick products, untick **Registration required**, and pick a campus and a batch. Click **Save and continue**, then go to Hackathons and open the draft again. | Every choice is kept. In the drafts list, **Who can join** is marked done. |
+| CR-12 | Resume on the step | Open a draft and stop on **Who can join** (go there and reload the page). | The draft opens on **Who can join**. The drafts list says "Resumes at Who can join". |
+| CR-13 | Campus changed before publish | Pick a batch, save the step, then delete that batch in NIAT Campus Management. Publish the draft. | Publishing stops on **Who can join** with "One of the selected batches no longer exists. Reload and pick again." |
+| CR-14 | Edit mode | Open an existing hackathon → **Edit** → **Who can join**. | It says to change products and registration in **Settings → Registration**, with a link there. |
 
 ## Admin: Settings → Registration
 

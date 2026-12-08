@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import HackathonFormPage from '../HackathonFormPage'
 import RegistrationSettingsPanel from '../../../components/hackathons/RegistrationSettingsPanel'
 import RegistrationsPanel from '../../../components/hackathons/RegistrationsPanel'
+import DraftsInbox from '../../../components/hackathons/DraftsInbox'
 import { hackathonsApi } from '../../../api/hackathons'
 import { productsApi } from '../../../api/products'
 import { batchesApi, universitiesApi } from '../../../api/universities'
@@ -170,14 +171,14 @@ describe('Create wizard: Who can join', () => {
     expect(screen.queryByRole('checkbox', { name: /2025-2029/ })).not.toBeInTheDocument()
   })
 
-  it('saves products on the draft and the registration settings after publish', async () => {
+  it('saves the step on the draft like the others, then publishes with no extra call', async () => {
     const user = renderWizard()
     await screen.findByRole('checkbox', { name: /Hyderabad/ })
 
-    // Banner → Who can join. The API never hears the wizard-only step key.
+    // Banner → Who can join.
     await saveAndContinue(user)
     await waitFor(() => expect(hackathonsApi.patchDraft).toHaveBeenCalledTimes(1))
-    expect(hackathonsApi.patchDraft.mock.calls[0][1]).toMatchObject({ current_step: 'review' })
+    expect(hackathonsApi.patchDraft.mock.calls[0][1]).toMatchObject({ current_step: 'who_can_join' })
 
     await user.click(checkbox(/All products/))
     await user.click(checkbox(/NIAT Program/))
@@ -189,40 +190,84 @@ describe('Create wizard: Who can join', () => {
 
     await saveAndContinue(user)
     await waitFor(() => expect(hackathonsApi.patchDraft).toHaveBeenCalledTimes(2))
-    const patch = hackathonsApi.patchDraft.mock.calls[1][1]
-    expect(patch).toMatchObject({ all_products: false, product_ids: ['p-niat'], current_step: 'review' })
-    expect(patch.completed_steps).not.toContain('eligibility')
+    expect(hackathonsApi.patchDraft).toHaveBeenLastCalledWith('d1', {
+      all_products: false,
+      product_ids: ['p-niat'],
+      registration_required: false,
+      eligible_university_ids: ['u-hyd'],
+      eligible_batch_ids: ['b-1'],
+      current_step: 'review',
+      completed_steps: ['basics', 'guidelines', 'themes', 'timeline', 'prizes', 'banner', 'who_can_join'],
+    })
 
     await user.click(screen.getByRole('button', { name: 'Publish hackathon' }))
-    await waitFor(() =>
-      expect(hackathonsApi.updateRegistrationSettings).toHaveBeenCalledWith('h1', {
-        registration_required: false,
-        eligible_university_ids: ['u-hyd'],
-        eligible_batch_ids: ['b-1'],
-      }),
-    )
     expect(await screen.findByText('Hackathon page')).toBeInTheDocument()
-  })
-
-  it('skips the extra save when the choice is the default', async () => {
-    const user = renderWizard()
-    await screen.findByRole('checkbox', { name: /Hyderabad/ })
-    await saveAndContinue(user)
-    await saveAndContinue(user)
-    await user.click(screen.getByRole('button', { name: 'Publish hackathon' }))
-    expect(await screen.findByText('Hackathon page')).toBeInTheDocument()
+    expect(hackathonsApi.publishDraft).toHaveBeenCalledWith('d1')
     expect(hackathonsApi.updateRegistrationSettings).not.toHaveBeenCalled()
   })
 
-  it('sends the admin to Settings when the registration save fails', async () => {
-    hackathonsApi.updateRegistrationSettings.mockRejectedValue(apiError('CAMPUS_NOT_NIAT'))
+  it('loads the saved choices back when a draft is reopened', async () => {
+    hackathonsApi.getDraft.mockResolvedValue({
+      ...DRAFT,
+      current_step: 'who_can_join',
+      all_products: false,
+      product_ids: ['p-niat'],
+      registration_required: false,
+      eligible_university_ids: ['u-hyd'],
+      eligible_batch_ids: ['b-1'],
+    })
+    renderWizard()
+    await screen.findByRole('checkbox', { name: /Hyderabad/ })
+
+    // It resumes on the Who can join step.
+    expect(screen.getByRole('button', { current: 'step' })).toHaveTextContent('Who can join')
+    expect(checkbox(/All products/)).not.toBeChecked()
+    expect(checkbox(/NIAT Program/)).toBeChecked()
+    expect(checkbox(/Academy/)).not.toBeChecked()
+    expect(checkbox(/Registration required/)).not.toBeChecked()
+    expect(checkbox(/Hyderabad/)).toBeChecked()
+    expect(checkbox(/Chennai/)).not.toBeChecked()
+    expect(checkbox(/2024-2028/)).toBeChecked()
+    expect(checkbox(/2026-2030/)).not.toBeChecked()
+  })
+
+  it('shows a 422 from saving the step as a clear message', async () => {
+    hackathonsApi.patchDraft.mockResolvedValueOnce({}).mockRejectedValueOnce(apiError('BATCH_NOT_IN_CAMPUSES'))
     const user = renderWizard()
     await screen.findByRole('checkbox', { name: /Hyderabad/ })
     await saveAndContinue(user)
-    await user.click(checkbox(/Registration required/))
     await saveAndContinue(user)
+    expect(
+      await screen.findByText('Each selected batch must belong to one of the selected campuses.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { current: 'step' })).toHaveTextContent('Who can join')
+  })
+
+  it('returns to Who can join when publish is refused for a campus', async () => {
+    hackathonsApi.publishDraft.mockRejectedValue(apiError('CAMPUS_NOT_NIAT'))
+    hackathonsApi.getDraft.mockResolvedValue({ ...DRAFT, current_step: 'review' })
+    const user = renderWizard()
+    await screen.findByRole('checkbox', { name: /Hyderabad/ })
     await user.click(screen.getByRole('button', { name: 'Publish hackathon' }))
-    expect(await screen.findByText('Settings page')).toBeInTheDocument()
+    expect(await screen.findByText('Pick NIAT campuses only.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { current: 'step' })).toHaveTextContent('Who can join')
+    expect(screen.queryByText('Hackathon page')).not.toBeInTheDocument()
+  })
+})
+
+describe('Drafts checklist', () => {
+  it('lists Who can join and marks it done', () => {
+    render(
+      <MemoryRouter>
+        <DraftsInbox
+          drafts={[{ id: 'd1', name: 'Spring Build', current_step: 'review', completed_steps: ['basics', 'who_can_join'] }]}
+        />
+      </MemoryRouter>,
+    )
+    const checklist = screen.getByRole('list', { name: 'Sections completed' })
+    const step = within(checklist).getByTitle('Who can join')
+    expect(step).toHaveClass('is-done')
+    expect(within(checklist).getByTitle('Banner')).not.toHaveClass('is-done')
   })
 })
 

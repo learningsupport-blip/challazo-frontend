@@ -49,15 +49,11 @@ export const DRAFT_STEPS = [
     blurb: 'Add a high-quality visual for cards and the event header.',
   },
   {
-    // Wizard only: the draft API does not know this key, so it is never sent
-    // as current_step / completed_steps (see serverStep). Its products are
-    // saved on the draft; registration settings are saved after publish.
-    key: 'eligibility',
+    key: 'who_can_join',
     label: 'Who can join',
     icon: 'users',
     title: 'Who can join',
     blurb: 'Products, registration, and the NIAT campuses and batches that can register.',
-    clientOnly: true,
   },
   {
     key: 'review',
@@ -95,21 +91,14 @@ const FIELDS_BY_STEP = {
   prizes: ['prizes'],
   // Banner is uploaded separately as multipart; review saves nothing new.
   banner: [],
-  eligibility: ['all_products', 'product_ids'],
+  who_can_join: [
+    'all_products',
+    'product_ids',
+    'registration_required',
+    'eligible_university_ids',
+    'eligible_batch_ids',
+  ],
   review: [],
-}
-
-/** Step keys the draft API accepts for current_step / completed_steps. */
-const SERVER_STEP_KEYS = DRAFT_STEPS.filter((item) => !item.clientOnly).map((item) => item.key)
-
-/** A step key the API accepts: a wizard-only step is stored as review. */
-export function serverStep(key) {
-  return SERVER_STEP_KEYS.includes(key) ? key : REVIEW_STEP
-}
-
-/** Completed steps without the wizard-only ones. */
-export function serverCompletedSteps(keys) {
-  return (keys || []).filter((key) => SERVER_STEP_KEYS.includes(key))
 }
 
 export function draftStepFields(key) {

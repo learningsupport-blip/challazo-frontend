@@ -1,4 +1,4 @@
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { hackathonsApi } from '../../api/hackathons'
 import { useAsync } from '../../hooks/useAsync'
 import { useAuth } from '../../hooks/useAuth'
@@ -32,10 +32,6 @@ export default function HackathonSettingsPage() {
   const toAdminPath = useAdminPath()
   const { user } = useAuth()
   const { hackathonId } = useParams()
-  // Set by the create wizard when publish worked but registration did not save.
-  const location = useLocation()
-  const registrationNotSaved = location.state?.registrationNotSaved === true
-  const registrationError = location.state?.registrationError || ''
   const { data: hackathon, loading, error } = useAsync(() => hackathonsApi.get(hackathonId))
 
   if (loading) {
@@ -103,16 +99,7 @@ export default function HackathonSettingsPage() {
           title="Registration"
           description="Whether students must register, and which products, campuses and batches can."
           lazy
-          defaultOpen={registrationNotSaved}
         >
-          {registrationNotSaved && (
-            <div className="mb-4">
-              <Alert variant="warning" title="Registration settings weren't saved">
-                The hackathon was created, but its registration settings could not be saved.
-                {registrationError ? ` ${registrationError}` : ''} Set them again here.
-              </Alert>
-            </div>
-          )}
           <RegistrationSettingsPanel key={`registration-${hackathonId}`} hackathonId={hackathonId} />
         </Accordion>
 
