@@ -1,6 +1,6 @@
 # Hackathon registration: manual test cases
 
-These steps check hackathon registration and eligibility in a browser: the "Who can join" step when creating a hackathon, Settings → Registration, the student Register and Cancel registration buttons, the card button text, the admin Registrations list with Remove, and the Documents link.
+These steps check hackathon registration and eligibility in a browser: the "Who can join" step when creating a hackathon, Settings → Registration, the student Register and Cancel registration buttons, the card button text, the admin Registrations list with Remove, the Documents link, and the registration limit.
 
 ## Before you start
 
@@ -118,3 +118,23 @@ Use a hackathon like CR-09 with a published team round, as student **A**.
 | DL-05 | Empty | Open a hackathon with no documents link. | No **Documents** link. |
 | DL-06 | Edit | Edit the hackathon, change the link and save. Then clear it and save. | The student page shows the new link, then nothing. |
 | DL-07 | Phone size | At 375px wide, open a hackathon with a documents link. | The link wraps under the dates without sideways scrolling. |
+
+## Registration limit
+
+Use a hackathon like CR-09 (registration required) and students who are eligible for it. Students **A**, **E** and **F** below are all eligible (NIAT Program, NIAT Hyderabad, 2024-2028).
+
+| ID | Area | Steps | Expected result |
+|---|---|---|---|
+| LM-01 | Field in the wizard | Create hackathon → go to **Who can join**. | A **Maximum registrations** number field below **Registration required**, empty, with "Leave empty for no limit." |
+| LM-02 | Saved on the draft | Enter `2`. **Save and continue**. Reopen the draft from the drafts list and go to **Who can join**. | The field still shows 2. |
+| LM-03 | Bad value | Enter `0`. | "Enter a whole number of 1 or more, or leave it empty" on the field. **Save and continue** does not move on, and **Publish hackathon** goes back to this step. |
+| LM-04 | Publish with a limit | Set 2 and publish. Open **Settings → Registration**. | The field shows 2. |
+| LM-05 | Change in settings | Set 3, **Save registration**. Reload. Then clear the field and save. | "Registration settings saved." The field shows 3, then stays empty (no limit). |
+| LM-06 | Below the current count | With 2 students registered, set the limit to 1 and click **Save registration**. | "Already 2 students registered. The limit can't be lower than that." on the field. The saved limit does not change. |
+| LM-07 | Admin count | Set the limit to 100 and open **Registrations**. Then remove the limit. | "X / 100 registered" (all registrations, even with a campus or batch filter picked). Without a limit, "X registered" as before. |
+| LM-08 | Spots left | Limit 2, nobody registered. As student **A**, open the dashboard and the hackathon. | "2 spots left" next to **Register** on the card and on the page. With one spot left it reads "1 spot left". No spots text when there is no limit. |
+| LM-09 | Full | Limit 2. Students **A** and **E** register. As student **F**, open the dashboard and the hackathon. | No **Register** button. "Registrations are full" on the card and the page. The card's main button says **View details**. Round buttons stay greyed out. |
+| LM-10 | Registered when full | As student **A**, look at the same hackathon. | **✓ Registered** and **Continue to hackathon**, as usual. |
+| LM-11 | Fills while open | Limit 2, one student registered. Students **E** and **F** both open the hackathon page. **E** clicks **Register**, then **F** clicks **Register** without reloading. | **F** sees "Registrations are full", the Register button goes away, and the page loads the hackathon again. On the dashboard card the same happens and the card button says **View details**. |
+| LM-12 | A spot frees up | With the hackathon full, student **A** cancels their registration (or an admin removes it). Student **F** reloads. | **F** sees **Register** with "1 spot left". |
+| LM-13 | Phone size | At 375px wide, repeat LM-06, LM-08 and LM-09. | The field, the spots text and the full message fit without sideways scrolling. |
