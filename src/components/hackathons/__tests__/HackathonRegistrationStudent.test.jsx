@@ -255,7 +255,9 @@ describe('Detail page: registration', () => {
     expect(await screen.findByRole('button', { name: 'I am Team Leader' })).toBeDisabled()
 
     await user.click(screen.getByRole('button', { name: 'Register' }))
-    expect(await screen.findByText('Registered')).toBeInTheDocument()
+    // The Register box goes; only Cancel registration stays, at the end.
+    expect(await screen.findByRole('button', { name: 'Cancel registration' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Register' })).not.toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: 'I am Team Leader' })).toBeEnabled())
     expect(screen.queryByText('Register to take part')).not.toBeInTheDocument()
   })
@@ -274,10 +276,14 @@ describe('Detail page: registration', () => {
     expect(screen.queryByText('Register to take part')).not.toBeInTheDocument()
   })
 
-  it('works as before once registered', async () => {
+  it('shows only Cancel registration, at the end of the page, once registered', async () => {
     renderDetail(REGISTERED)
     expect(await screen.findByRole('button', { name: 'I am Team Leader' })).toBeEnabled()
-    expect(screen.getByText('Registered')).toBeInTheDocument()
+    expect(screen.queryByText('Registered')).not.toBeInTheDocument()
+    const cancel = screen.getByRole('button', { name: 'Cancel registration' })
+    // After the last section on the page.
+    const guidelines = screen.getByText('Guidelines of The Event')
+    expect(guidelines.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('cancels after Yes and goes back to Register with actions locked', async () => {
@@ -302,7 +308,8 @@ describe('Detail page: registration', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'No' }))
     expect(hackathonsApi.cancelRegistration).not.toHaveBeenCalled()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByText('Registered')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancel registration' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Register' })).not.toBeInTheDocument()
   })
 
   it('explains REGISTRATION_IN_USE and stays registered', async () => {
@@ -313,7 +320,8 @@ describe('Detail page: registration', () => {
     expect(
       await screen.findByText("You can't cancel after joining a team or submitting."),
     ).toBeInTheDocument()
-    expect(screen.getByText('Registered')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancel registration' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Register' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'I am Team Leader' })).toBeEnabled()
   })
 })

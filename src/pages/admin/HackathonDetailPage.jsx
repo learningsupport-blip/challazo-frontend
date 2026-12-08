@@ -194,8 +194,9 @@ export default function HackathonDetailPage() {
   }
 
   // Until registered, team, enroll and submit actions stay off.
-  const registrationLocked =
-    isStudent && needsRegistration(hackathon) && !(registeredHere ?? hackathon.is_registered)
+  const showRegistration = isStudent && needsRegistration(hackathon)
+  const studentRegistered = (registeredHere ?? hackathon.is_registered) === true
+  const registrationLocked = showRegistration && !studentRegistered
   const status = getHackathonStatus(hackathon)
   const duration =getHackathonDuration(hackathon.start_date, hackathon.end_date)
   const showEvaluatorGuidelines =
@@ -361,14 +362,15 @@ export default function HackathonDetailPage() {
       {/* Everything below the summary is an accordion, so the page opens as a
           short index of the hackathon and each part is expanded on demand. */}
       <div className="flex flex-col gap-4">
-        {/* Register / Registered / not eligible. Nothing for old hackathons
-            (registration_required false) or for staff. */}
-        {isStudent && needsRegistration(hackathon) && (
+        {/* Register / not eligible / full, until the student registers; then
+            only "Cancel registration", at the end of the page. Nothing for old
+            hackathons (registration_required false) or for staff. */}
+        {showRegistration && !studentRegistered && (
           <section className={`${PANEL} p-4 sm:p-5`}>
             <RegistrationStatus
               hackathon={hackathon}
+              registeredOverride={registeredHere}
               onRegistered={() => setRegisteredHere(true)}
-              onCancelled={() => setRegisteredHere(false)}
               onFull={() => reloadHackathon({ force: true })}
             />
           </section>
@@ -671,6 +673,14 @@ export default function HackathonDetailPage() {
           >
             <RegistrationsPanel key={`registrations-${hackathonId}`} hackathonId={hackathonId} />
           </Accordion>
+        )}
+
+        {showRegistration && studentRegistered && (
+          <RegistrationStatus
+            hackathon={hackathon}
+            registeredOverride={registeredHere}
+            onCancelled={() => setRegisteredHere(false)}
+          />
         )}
       </div>
 

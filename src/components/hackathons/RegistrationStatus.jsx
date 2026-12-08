@@ -23,7 +23,8 @@ const REGISTERED_BADGE = `${BADGE} inline-flex items-center gap-1 border-emerald
  * `variant="card"` is the compact form on the dashboard card (kept above the
  * card's stretched link); `variant="page"` is the detail page. `onRegistered`
  * runs once POST /register succeeds; `onCancelled` once DELETE /register
- * succeeds (the page variant offers "Cancel registration"). With a limit it
+ * succeeds (once registered, the page variant shows only "Cancel registration";
+ * the card shows the ✓ Registered badge). With a limit it
  * shows "N spots left", or "Registrations are full" instead of Register;
  * `onFull` runs when POST /register says REGISTRATIONS_FULL, so the caller
  * can load the hackathon again.
@@ -34,8 +35,10 @@ export default function RegistrationStatus({
   onRegistered,
   onCancelled,
   onFull,
+  /** The page's own registered state (null: follow the server's is_registered). */
+  registeredOverride = null,
 }) {
-  // null: follow the server's is_registered; true / false: changed here.
+  // null: follow registeredOverride / the server's is_registered; true / false: changed here.
   const [registered, setRegistered] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -50,12 +53,12 @@ export default function RegistrationStatus({
   if (!needsRegistration(hackathon)) return null
 
   const isCard = variant === 'card'
-  const isRegistered = registered ?? hackathon.is_registered === true
+  const isRegistered = registered ?? registeredOverride ?? hackathon.is_registered === true
   const notEligible = !isRegistered && (hackathon.is_eligible === false || refusedReason !== null)
   const reason = notEligibleReasonText(refusedReason || hackathon.not_eligible_reason)
   // The server's registration_full / spots_left describe the page as loaded;
   // once the student registers or cancels here they are out of date.
-  const loadedState = registered === null
+  const loadedState = registered === null && registeredOverride === null
   const isFull =
     !isRegistered && (fullHere || (loadedState && hackathon.registration_full === true))
   const spotsLeft =
@@ -115,10 +118,10 @@ export default function RegistrationStatus({
       </span>
     )
     if (isCard) return badge
+    // The page shows only the way out; being registered is already implied.
     return (
       <div className="stack-sm">
         <div className="flex flex-wrap items-center gap-2">
-          {badge}
           <Button
             type="button"
             variant="secondary"

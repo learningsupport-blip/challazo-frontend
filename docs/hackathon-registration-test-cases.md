@@ -55,9 +55,9 @@ Use the hackathon from CR-09 (NIAT Program, Hyderabad, 2024-2028), with a publis
 |---|---|---|---|
 | SR-01 | Register button | Sign in as student **A**. Open the dashboard. | The hackathon card shows a **Register** button, and its main button says **View & register**. |
 | SR-02 | Register from the card | Click **Register** on the card. | The button changes to **✓ Registered**. The page does not open the hackathon. |
-| SR-03 | Detail page | Open the hackathon. | The top box shows **✓ Registered**. Team, enroll and submit buttons work as before. |
+| SR-03 | Detail page | Open the hackathon. | No Register box at the top. A small **Cancel registration** button is at the end of the page. Team, enroll and submit buttons work as before. |
 | SR-04 | Locked until registered | Make a second hackathon like CR-09. As student A, open it without registering. | A **Register** box is at the top. In Rounds, **I am Team Leader**, **I am Team Member**, **Enroll & Submit** and **Submit alone** are greyed out, with "Register to take part". |
-| SR-05 | Register on the detail page | On the same page, click **Register**. | It shows **✓ Registered** and the round buttons become clickable straight away. |
+| SR-05 | Register on the detail page | On the same page, click **Register**. | The Register box goes away, **Cancel registration** appears at the end of the page, and the round buttons become clickable straight away. |
 | SR-06 | Wrong campus | Sign in as student **B** (Chennai). | Card and detail page say "You're not eligible for this hackathon" and "This hackathon is only for selected campuses". No Register button. Round buttons stay greyed out. |
 | SR-07 | Wrong batch | Sign in as student **D** (Hyderabad, 2026-2030). | "This hackathon is only for selected batches". |
 | SR-08 | Wrong program | Sign in as student **C** (Academy). | "This hackathon isn't open to your program". If the hackathon is not visible to Academy at all, it is not listed. |
@@ -72,12 +72,12 @@ Use a hackathon like CR-09 with a published team round, as student **A**.
 
 | ID | Area | Steps | Expected result |
 |---|---|---|---|
-| CN-01 | Button on the page only | Register, then open the hackathon. Also look at its card on the dashboard. | On the detail page, a small **Cancel registration** button sits next to **✓ Registered**. The card shows only **✓ Registered**, with no cancel button. |
+| CN-01 | Button on the page only | Register, then open the hackathon. Also look at its card on the dashboard. | On the detail page, a small **Cancel registration** button sits at the end of the page, after every section, with no **✓ Registered** badge. The card shows only **✓ Registered**, with no cancel button. |
 | CN-02 | Ask first | Click **Cancel registration**. | A box asks "Cancel your registration for this hackathon?" with **No** and **Yes**. |
-| CN-03 | No | Click **No**. | The box closes. Still **✓ Registered**. |
+| CN-03 | No | Click **No**. | The box closes. Still registered: **Cancel registration** stays and the round buttons work. |
 | CN-04 | Yes | Click **Cancel registration** → **Yes**. | The top box goes back to **Register**. The round buttons are greyed out with "Register to take part". Reload: still not registered. The card shows **Register** and **View & register**. |
-| CN-05 | Register again | Click **Register**. | **✓ Registered** again and the round buttons work. |
-| CN-06 | After joining a team | Click **I am Team Leader** and create a team (or submit). Click **Cancel registration** → **Yes**. | "You can't cancel after joining a team or submitting." Still **✓ Registered**. |
+| CN-05 | Register again | Click **Register**. | Registered again: **Cancel registration** is back at the end and the round buttons work. |
+| CN-06 | After joining a team | Click **I am Team Leader** and create a team (or submit). Click **Cancel registration** → **Yes**. | "You can't cancel after joining a team or submitting." Still registered. |
 | CN-07 | Phone size | At 375px wide, repeat CN-01 and CN-02. | The badge and button fit (they wrap if needed). The box fits the screen. |
 
 ## Student: card button text
