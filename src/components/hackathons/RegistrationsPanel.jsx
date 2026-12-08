@@ -53,6 +53,8 @@ export default function RegistrationsPanel({ hackathonId }) {
   const items = Array.isArray(data?.items) ? data.items : []
   const total = Number(data?.total) || 0
   const pageCount = Math.max(1, Math.ceil(total / REGISTRATIONS_PAGE_SIZE))
+  const limit = Number.isInteger(data?.max_registrations) ? data.max_registrations : null
+  const registeredCount = Number(data?.registered_count) || 0
 
   const changeCampus = (event) => {
     setCampusId(event.target.value)
@@ -137,7 +139,19 @@ export default function RegistrationsPanel({ hackathonId }) {
       {removeError && <Alert variant="danger">{removeError}</Alert>}
 
       <p className="text-sm text-muted" aria-live="polite">
-        <strong className="text-ink">{total}</strong> registered
+        {limit ? (
+          // Against the limit: every registration, whatever the filters.
+          <>
+            <strong className="text-ink">
+              {registeredCount} / {limit}
+            </strong>{' '}
+            registered
+          </>
+        ) : (
+          <>
+            <strong className="text-ink">{total}</strong> registered
+          </>
+        )}
       </p>
 
       {loading && !data ? (
