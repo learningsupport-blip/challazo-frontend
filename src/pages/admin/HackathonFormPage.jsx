@@ -158,7 +158,10 @@ function HackathonEditor({ hackathonId, draftId }) {
         .catch((err) => {
           navigate(toAdminPath(`/admin/hackathons/${publishedId}/settings`), {
             replace: true,
-            state: { registrationError: participationErrorMessage(err, '') },
+            state: {
+              registrationNotSaved: true,
+              registrationError: participationErrorMessage(err, ''),
+            },
           })
           return null
         })
