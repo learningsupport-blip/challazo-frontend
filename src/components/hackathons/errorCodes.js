@@ -39,11 +39,37 @@ const MESSAGES = {
   HACKATHON_CLOSED: 'This hackathon has closed. Submissions are no longer accepted.',
   ROUND_NOT_OPEN: 'This round is not open for submissions yet.',
   ROUND_CLOSED: 'This round has closed. Submissions are no longer accepted.',
+  // Registration: teams, enrollment and submit need it while it is required.
+  REGISTRATION_REQUIRED: 'Register for this hackathon to take part.',
+  STUDENTS_ONLY: 'Only students can register for a hackathon.',
+  // Registration settings (422).
+  CAMPUS_NOT_NIAT: 'Pick NIAT campuses only.',
+  UNKNOWN_BATCH: 'One of the selected batches no longer exists. Reload and pick again.',
+  BATCH_NOT_IN_CAMPUSES: 'Each selected batch must belong to one of the selected campuses.',
+  INVALID_PRODUCTS: 'One of the selected products is not valid. Reload and pick again.',
+}
+
+/** Why a student cannot register, in simple words. */
+export const NOT_ELIGIBLE_REASONS = {
+  PRODUCT_NOT_ELIGIBLE: "This hackathon isn't open to your program",
+  CAMPUS_NOT_ELIGIBLE: 'This hackathon is only for selected campuses',
+  BATCH_NOT_ELIGIBLE: 'This hackathon is only for selected batches',
+}
+
+export const NOT_ELIGIBLE_TITLE = "You're not eligible for this hackathon"
+
+/** The simple reason for a not-eligible code; '' when there is none. */
+export function notEligibleReasonText(reason) {
+  return NOT_ELIGIBLE_REASONS[reason] || ''
 }
 
 /** Human-readable text for a participation failure. */
 export function participationErrorMessage(err, fallback = 'Something went wrong. Try again.') {
   const code = participationErrorCode(err)
+  if (code === 'NOT_ELIGIBLE') {
+    const reason = notEligibleReasonText(err?.data?.detail?.reason)
+    return reason ? `${NOT_ELIGIBLE_TITLE}. ${reason}.` : `${NOT_ELIGIBLE_TITLE}.`
+  }
   return MESSAGES[code] || err?.message || fallback
 }
 
