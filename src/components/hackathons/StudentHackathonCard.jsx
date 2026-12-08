@@ -24,10 +24,11 @@ function initialsOf(name) {
 }
 
 /** The card's main button text, by registration state. */
-function cardActionLabel(hackathon, registeredHere) {
+function cardActionLabel(hackathon, registeredHere, fullHere) {
   if (!needsRegistration(hackathon)) return 'View hackathon'
   if (registeredHere || hackathon.is_registered === true) return 'Continue to hackathon'
   if (hackathon.is_eligible === false) return 'View details'
+  if (fullHere || hackathon.registration_full === true) return 'View details'
   return 'View & register'
 }
 
@@ -36,7 +37,7 @@ function cardActionLabel(hackathon, registeredHere) {
  * IST schedule, themes, and the way in. The whole card is one link to the
  * hackathon; the official site, when there is one, is a separate link.
  */
-export default function StudentHackathonCard({ hackathon }) {
+export default function StudentHackathonCard({ hackathon, onRegistrationFull }) {
   // Banners are time-limited signed URLs; a stale one must not leave a broken image.
   const [bannerBroken, setBannerBroken] = useState(false)
   const status = getHackathonStatus(hackathon)
@@ -46,7 +47,9 @@ export default function StudentHackathonCard({ hackathon }) {
   const href = `/hackathons/${hackathon.id}`
   // Registered from this card's Register button.
   const [registeredHere, setRegisteredHere] = useState(false)
-  const actionLabel = cardActionLabel(hackathon, registeredHere)
+  // Register refused because the hackathon filled up.
+  const [fullHere, setFullHere] = useState(false)
+  const actionLabel = cardActionLabel(hackathon, registeredHere, fullHere)
 
   return (
     <article
@@ -129,6 +132,10 @@ export default function StudentHackathonCard({ hackathon }) {
           hackathon={hackathon}
           variant="card"
           onRegistered={() => setRegisteredHere(true)}
+          onFull={() => {
+            setFullHere(true)
+            onRegistrationFull?.()
+          }}
         />
 
         <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-hairline pt-3">

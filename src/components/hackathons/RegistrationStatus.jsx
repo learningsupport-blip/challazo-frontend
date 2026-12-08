@@ -14,6 +14,7 @@ import {
 } from './errorCodes'
 import { needsRegistration } from './registrationRules'
 
+const REGISTRATIONS_FULL_TEXT = 'Registrations are full'
 const REGISTERED_BADGE = `${BADGE} inline-flex items-center gap-1 border-emerald-600/30 bg-emerald-600/10 text-emerald-600`
 
 /**
@@ -22,13 +23,17 @@ const REGISTERED_BADGE = `${BADGE} inline-flex items-center gap-1 border-emerald
  * `variant="card"` is the compact form on the dashboard card (kept above the
  * card's stretched link); `variant="page"` is the detail page. `onRegistered`
  * runs once POST /register succeeds; `onCancelled` once DELETE /register
- * succeeds (the page variant offers "Cancel registration").
+ * succeeds (the page variant offers "Cancel registration"). With a limit it
+ * shows "N spots left", or "Registrations are full" instead of Register;
+ * `onFull` runs when POST /register says REGISTRATIONS_FULL, so the caller
+ * can load the hackathon again.
  */
 export default function RegistrationStatus({
   hackathon,
   variant = 'page',
   onRegistered,
   onCancelled,
+  onFull,
 }) {
   // null: follow the server's is_registered; true / false: changed here.
   const [registered, setRegistered] = useState(null)
@@ -36,6 +41,8 @@ export default function RegistrationStatus({
   const [error, setError] = useState('')
   // A register refused as NOT_ELIGIBLE (rules changed since the page loaded).
   const [refusedReason, setRefusedReason] = useState(null)
+  // A register refused as REGISTRATIONS_FULL.
+  const [fullHere, setFullHere] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [cancelError, setCancelError] = useState('')
@@ -46,6 +53,15 @@ export default function RegistrationStatus({
   const isRegistered = registered ?? hackathon.is_registered === true
   const notEligible = !isRegistered && (hackathon.is_eligible === false || refusedReason !== null)
   const reason = notEligibleReasonText(refusedReason || hackathon.not_eligible_reason)
+  // The server's registration_full / spots_left describe the page as loaded;
+  // once the student registers or cancels here they are out of date.
+  const loadedState = registered === null
+  const isFull =
+    !isRegistered && (fullHere || (loadedState && hackathon.registration_full === true))
+  const spotsLeft =
+    loadedState && Number.isInteger(hackathon.spots_left) && hackathon.spots_left > 0
+      ? hackathon.spots_left
+      : null
 
   const register = async (event) => {
     event?.preventDefault?.()
@@ -53,8 +69,13 @@ export default function RegistrationStatus({
     setBusy(true)
     setError('')
     const result = await hackathonsApi.register(hackathon.id).catch((err) => {
-      if (participationErrorCode(err) === 'NOT_ELIGIBLE') {
+      const code = participationErrorCode(err)
+      if (code === 'NOT_ELIGIBLE') {
         setRefusedReason(err?.data?.detail?.reason || '')
+      } else if (code === 'REGISTRATIONS_FULL') {
+        setFullHere(true)
+        invalidateQueries('hackathons')
+        onFull?.()
       } else {
         setError(participationErrorMessage(err, 'Could not register. Try again.'))
       }
@@ -158,6 +179,18 @@ export default function RegistrationStatus({
     )
   }
 
+  if (isFull) {
+    if (isCard) {
+      return (
+        <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink" role="status">
+          <Icon name="alert" size={14} className="shrink-0 text-muted" />
+          {REGISTRATIONS_FULL_TEXT}
+        </div>
+      )
+    }
+    return <Alert variant="warning">{REGISTRATIONS_FULL_TEXT}</Alert>
+  }
+
   return (
     <div className={isCard ? 'relative z-10 flex flex-col items-start gap-1.5' : 'stack-sm'}>
       {!isCard && (
@@ -165,15 +198,22 @@ export default function RegistrationStatus({
           Register for this hackathon to enroll, form or join a team, and submit.
         </p>
       )}
-      <Button
-        type="button"
-        variant="accent"
-        size={isCard ? 'sm' : undefined}
-        loading={busy}
-        onClick={register}
-      >
-        Register
-      </Button>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <Button
+          type="button"
+          variant="accent"
+          size={isCard ? 'sm' : undefined}
+          loading={busy}
+          onClick={register}
+        >
+          Register
+        </Button>
+        {spotsLeft !== null && (
+          <span className="text-[12.5px] text-muted">
+            {spotsLeft === 1 ? '1 spot left' : `${spotsLeft} spots left`}
+          </span>
+        )}
+      </div>
       {error && (isCard ? <span className="field__error">{error}</span> : <Alert variant="danger">{error}</Alert>)}
     </div>
   )

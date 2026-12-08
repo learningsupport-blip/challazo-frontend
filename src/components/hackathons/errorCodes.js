@@ -44,6 +44,7 @@ const MESSAGES = {
   STUDENTS_ONLY: 'Only students can register for a hackathon.',
   NOT_REGISTERED: 'This registration no longer exists. Reload the page.',
   REGISTRATION_IN_USE: "You can't cancel after joining a team or submitting.",
+  REGISTRATIONS_FULL: 'Registrations are full.',
   // Registration settings (422).
   CAMPUS_NOT_NIAT: 'Pick NIAT campuses only.',
   UNKNOWN_BATCH: 'One of the selected batches no longer exists. Reload and pick again.',

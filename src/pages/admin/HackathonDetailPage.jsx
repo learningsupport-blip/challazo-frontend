@@ -369,6 +369,7 @@ export default function HackathonDetailPage() {
               hackathon={hackathon}
               onRegistered={() => setRegisteredHere(true)}
               onCancelled={() => setRegisteredHere(false)}
+              onFull={() => reloadHackathon({ force: true })}
             />
           </section>
         )}
