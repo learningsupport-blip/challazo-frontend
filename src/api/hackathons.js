@@ -289,6 +289,13 @@ export const hackathonsApi = {
       options,
     ),
 
+  /** Admin removes one student's registration. 404 NOT_REGISTERED, 409 REGISTRATION_IN_USE. */
+  removeRegistration: (hackathonId, userId, options) =>
+    api.delete(
+      registrationPath(hackathonId, `registrations/${encodeURIComponent(userId)}`),
+      options,
+    ),
+
   /** Admin: the same rows as CSV, with the same campus and batch filters. */
   exportRegistrations: (hackathonId, filters = {}) =>
     download(

@@ -1,14 +1,18 @@
 import { useState } from 'react'
 import { hackathonsApi } from '../../api/hackathons'
 import { useAsync } from '../../hooks/useAsync'
+import { invalidateQueries } from '../../lib/queryCache'
 import { formatDateTime } from '../../utils/format'
 import Alert from '../ui/Alert'
 import Button from '../ui/Button'
 import Icon from '../ui/Icon'
 import { Select } from '../ui/Input'
+import Modal from '../ui/Modal'
 import { LoadingBlock } from '../ui/Spinner'
+import { participationErrorMessage } from './errorCodes'
 
 const REGISTRATIONS_PAGE_SIZE = 20
+const IN_USE_HINT = "Can't remove: already joined a team or submitted"
 
 /**
  * Admin: students registered for one hackathon, newest first, with campus and
@@ -24,6 +28,10 @@ export default function RegistrationsPanel({ hackathonId }) {
   const [batchId, setBatchId] = useState('')
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
+  // The row waiting for "Remove <name>'s registration?".
+  const [removing, setRemoving] = useState(null)
+  const [removingBusy, setRemovingBusy] = useState(false)
+  const [removeError, setRemoveError] = useState('')
 
   const { data: settings } = useAsync(() => hackathonsApi.registrationSettings(hackathonId), {
     key: `registrations:options:${hackathonId}`,
@@ -32,7 +40,7 @@ export default function RegistrationsPanel({ hackathonId }) {
   const batchCampuses = campusId ? campuses.filter((campus) => campus.id === campusId) : campuses
 
   const filters = { university_id: campusId, batch_id: batchId }
-  const { data, loading, error } = useAsync(
+  const { data, loading, error, reload } = useAsync(
     () =>
       hackathonsApi.registrations(hackathonId, {
         page,
@@ -55,6 +63,26 @@ export default function RegistrationsPanel({ hackathonId }) {
   const changeBatch = (event) => {
     setBatchId(event.target.value)
     setPage(1)
+  }
+
+  const removeRegistration = async () => {
+    if (!removing) return
+    setRemovingBusy(true)
+    setRemoveError('')
+    const ok = await hackathonsApi.removeRegistration(hackathonId, removing.user_id).then(
+      () => true,
+      (err) => {
+        setRemoveError(participationErrorMessage(err, 'Could not remove this registration.'))
+        return false
+      },
+    )
+    setRemovingBusy(false)
+    setRemoving(null)
+    if (!ok) return
+    // Every cached page and the total change; load this one again.
+    invalidateQueries(`registrations:list:${hackathonId}`)
+    if (items.length === 1 && page > 1) setPage(page - 1)
+    else reload()
   }
 
   const exportCsv = async () => {
@@ -102,6 +130,7 @@ export default function RegistrationsPanel({ hackathonId }) {
       </div>
 
       {exportError && <Alert variant="danger">{exportError}</Alert>}
+      {removeError && <Alert variant="danger">{removeError}</Alert>}
 
       <p className="text-sm text-muted" aria-live="polite">
         <strong className="text-ink">{total}</strong> registered
@@ -124,19 +153,42 @@ export default function RegistrationsPanel({ hackathonId }) {
                 <th>Campus</th>
                 <th>Batch</th>
                 <th>Registered on</th>
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
-              {items.map((item) => (
-                <tr key={item.id}>
-                  <td style={{ fontWeight: 600 }}>{item.name || '—'}</td>
-                  <td>{item.email || '—'}</td>
-                  <td>{item.product_name || '—'}</td>
-                  <td>{item.university || '—'}</td>
-                  <td>{item.batch_name || '—'}</td>
-                  <td>{formatDateTime(item.registered_at)}</td>
-                </tr>
-              ))}
+              {items.map((item) => {
+                const inUse = item.has_team === true || item.has_submission === true
+                return (
+                  <tr key={item.id}>
+                    <td style={{ fontWeight: 600 }}>{item.name || '—'}</td>
+                    <td>{item.email || '—'}</td>
+                    <td>{item.product_name || '—'}</td>
+                    <td>{item.university || '—'}</td>
+                    <td>{item.batch_name || '—'}</td>
+                    <td>{formatDateTime(item.registered_at)}</td>
+                    <td>
+                      <span className="inline-flex flex-col items-start gap-1" title={inUse ? IN_USE_HINT : undefined}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={inUse}
+                          aria-label={`Remove ${item.name || item.email || 'student'}'s registration`}
+                          onClick={() => {
+                            setRemoveError('')
+                            setRemoving(item)
+                          }}
+                        >
+                          Remove
+                        </Button>
+                        {inUse && <span className="max-w-[180px] text-[12px] text-muted">{IN_USE_HINT}</span>}
+                      </span>
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -173,6 +225,26 @@ export default function RegistrationsPanel({ hackathonId }) {
           </Button>
         </div>
       )}
+
+      <Modal
+        open={removing !== null}
+        onClose={() => !removingBusy && setRemoving(null)}
+        title={`Remove ${removing?.name || removing?.email || 'this student'}'s registration?`}
+        footer={
+          <>
+            <Button variant="ghost" disabled={removingBusy} onClick={() => setRemoving(null)}>
+              Cancel
+            </Button>
+            <Button variant="danger" loading={removingBusy} onClick={removeRegistration}>
+              Remove
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-muted">
+          They will need to register again to take part in this hackathon.
+        </p>
+      </Modal>
     </div>
   )
 }
