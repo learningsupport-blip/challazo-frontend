@@ -258,6 +258,83 @@ describe('Create wizard: Who can join', () => {
   })
 })
 
+describe('Registration limit', () => {
+  const maxField = () => screen.getByLabelText('Maximum registrations')
+
+  it('saves the limit with the Who can join step', async () => {
+    hackathonsApi.getDraft.mockResolvedValue({ ...DRAFT, current_step: 'who_can_join' })
+    const user = renderWizard()
+    await screen.findByRole('checkbox', { name: /Hyderabad/ })
+    expect(maxField()).toHaveValue(null)
+    expect(screen.getByText('Leave empty for no limit.')).toBeInTheDocument()
+
+    await user.type(maxField(), '50')
+    await saveAndContinue(user)
+    await waitFor(() => expect(hackathonsApi.patchDraft).toHaveBeenCalledTimes(1))
+    expect(hackathonsApi.patchDraft.mock.calls[0][1]).toMatchObject({
+      max_registrations: 50,
+      current_step: 'review',
+    })
+  })
+
+  it('loads a saved limit when a draft is reopened', async () => {
+    hackathonsApi.getDraft.mockResolvedValue({ ...DRAFT, current_step: 'who_can_join', max_registrations: 30 })
+    renderWizard()
+    await screen.findByRole('checkbox', { name: /Hyderabad/ })
+    expect(maxField()).toHaveValue(30)
+  })
+
+  it('refuses a limit below 1 on the step', async () => {
+    hackathonsApi.getDraft.mockResolvedValue({ ...DRAFT, current_step: 'who_can_join' })
+    const user = renderWizard()
+    await screen.findByRole('checkbox', { name: /Hyderabad/ })
+    await user.type(maxField(), '0')
+    expect(screen.getByText('Enter a whole number of 1 or more, or leave it empty')).toBeInTheDocument()
+    await saveAndContinue(user)
+    expect(hackathonsApi.patchDraft).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { current: 'step' })).toHaveTextContent('Who can join')
+  })
+
+  it('saves and clears the limit in Settings → Registration', async () => {
+    hackathonsApi.registrationSettings.mockResolvedValue(
+      settingsPayload({ max_registrations: 100, registered_count: 12 }),
+    )
+    const user = userEvent.setup()
+    render(<RegistrationSettingsPanel hackathonId="h1" />)
+    await screen.findByRole('checkbox', { name: /Hyderabad/ })
+    expect(maxField()).toHaveValue(100)
+
+    await user.clear(maxField())
+    await user.type(maxField(), '120')
+    await user.click(screen.getByRole('button', { name: 'Save registration' }))
+    await waitFor(() => expect(hackathonsApi.updateRegistrationSettings).toHaveBeenCalledTimes(1))
+    expect(hackathonsApi.updateRegistrationSettings.mock.calls[0][1]).toMatchObject({ max_registrations: 120 })
+
+    await user.clear(maxField())
+    await user.click(screen.getByRole('button', { name: 'Save registration' }))
+    await waitFor(() => expect(hackathonsApi.updateRegistrationSettings).toHaveBeenCalledTimes(2))
+    expect(hackathonsApi.updateRegistrationSettings.mock.calls[1][1]).toMatchObject({ max_registrations: null })
+  })
+
+  it('shows MAX_BELOW_CURRENT with the current count', async () => {
+    hackathonsApi.registrationSettings
+      .mockResolvedValueOnce(settingsPayload({ max_registrations: 100, registered_count: 40 }))
+      // Read again after the refusal: two more students registered meanwhile.
+      .mockResolvedValueOnce(settingsPayload({ max_registrations: 100, registered_count: 42 }))
+    hackathonsApi.updateRegistrationSettings.mockRejectedValue(apiError('MAX_BELOW_CURRENT'))
+    const user = userEvent.setup()
+    render(<RegistrationSettingsPanel hackathonId="h1" />)
+    await screen.findByRole('checkbox', { name: /Hyderabad/ })
+    await user.clear(maxField())
+    await user.type(maxField(), '10')
+    await user.click(screen.getByRole('button', { name: 'Save registration' }))
+    expect(
+      await screen.findByText("Already 42 students registered. The limit can't be lower than that."),
+    ).toBeInTheDocument()
+    expect(maxField()).toHaveAttribute('aria-invalid', 'true')
+  })
+})
+
 describe('Drafts checklist', () => {
   it('lists Who can join and marks it done', () => {
     render(
@@ -370,6 +447,20 @@ describe('Admin: Registrations list', () => {
     expect(screen.getByText('45')).toBeInTheDocument()
     expect(screen.getByText(/registered/, { selector: 'p' })).toHaveTextContent('45 registered')
     expect(screen.getByText('Page 1 of 3')).toBeInTheDocument()
+  })
+
+  it('shows the count against the limit when there is one', async () => {
+    hackathonsApi.registrations.mockResolvedValue({
+      items: ROWS,
+      total: 20,
+      page: 1,
+      page_size: 20,
+      registered_count: 45,
+      max_registrations: 100,
+    })
+    renderList()
+    await screen.findByText('Student 1')
+    expect(screen.getByText(/registered/, { selector: 'p' })).toHaveTextContent('45 / 100 registered')
   })
 
   it('pages through the list', async () => {

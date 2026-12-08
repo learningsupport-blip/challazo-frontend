@@ -158,6 +158,47 @@ describe('Student card: main button text', () => {
   })
 })
 
+describe('Student card: registration limit', () => {
+  const FULL = { ...REGISTER_OPEN, registration_full: true, spots_left: 0 }
+
+  it('shows Registrations are full instead of Register', () => {
+    renderCard(FULL)
+    expect(screen.getByText('Registrations are full')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Register' })).not.toBeInTheDocument()
+    expect(cardAction()).toHaveTextContent('View details')
+  })
+
+  it('still shows Registered to a registered student when full', () => {
+    renderCard({ ...REGISTERED, registration_full: true, spots_left: 0 })
+    expect(screen.getByText('Registered')).toBeInTheDocument()
+    expect(screen.queryByText('Registrations are full')).not.toBeInTheDocument()
+    expect(cardAction()).toHaveTextContent('Continue to hackathon')
+  })
+
+  it.each([
+    [5, '5 spots left'],
+    [1, '1 spot left'],
+  ])('shows %i spots left next to Register', (spots, text) => {
+    renderCard({ ...REGISTER_OPEN, registration_full: false, spots_left: spots })
+    expect(screen.getByRole('button', { name: 'Register' })).toBeInTheDocument()
+    expect(screen.getByText(text)).toBeInTheDocument()
+  })
+
+  it('shows no spots text without a limit', () => {
+    renderCard({ ...REGISTER_OPEN, registration_full: false, spots_left: null })
+    expect(screen.queryByText(/spots? left/)).not.toBeInTheDocument()
+  })
+
+  it('turns full when the API says REGISTRATIONS_FULL', async () => {
+    hackathonsApi.register.mockRejectedValue(apiError('REGISTRATIONS_FULL'))
+    const user = renderCard({ ...REGISTER_OPEN, registration_full: false, spots_left: 1 })
+    await user.click(screen.getByRole('button', { name: 'Register' }))
+    expect(await screen.findByText('Registrations are full')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Register' })).not.toBeInTheDocument()
+    expect(cardAction()).toHaveTextContent('View details')
+  })
+})
+
 describe('Participation: blocked until registered', () => {
   it('disables team choices with a hint while locked', async () => {
     render(<ParticipationPanel hackathonId="h1" round={TEAM_ROUND} locked />)
@@ -274,6 +315,54 @@ describe('Detail page: registration', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Registered')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'I am Team Leader' })).toBeEnabled()
+  })
+})
+
+describe('Detail page: registration limit', () => {
+  function renderDetail(fields) {
+    hackathonsApi.get.mockResolvedValue({ ...BASE, timeline: [TEAM_ROUND], ...fields })
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter initialEntries={['/hackathons/h1']}>
+        <Routes>
+          <Route path="/hackathons/:hackathonId" element={<HackathonDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    return user
+  }
+
+  it('shows Registrations are full with no Register button, actions locked', async () => {
+    renderDetail({ ...REGISTER_OPEN, registration_full: true, spots_left: 0 })
+    expect(await screen.findByText('Registrations are full')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Register' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'I am Team Leader' })).toBeDisabled()
+  })
+
+  it('shows spots left next to Register', async () => {
+    renderDetail({ ...REGISTER_OPEN, registration_full: false, spots_left: 3 })
+    expect(await screen.findByRole('button', { name: 'Register' })).toBeInTheDocument()
+    expect(screen.getByText('3 spots left')).toBeInTheDocument()
+  })
+
+  it('shows full and loads the hackathon again on REGISTRATIONS_FULL', async () => {
+    hackathonsApi.get
+      .mockResolvedValueOnce({ ...BASE, timeline: [TEAM_ROUND], ...REGISTER_OPEN, registration_full: false, spots_left: 1 })
+      .mockResolvedValue({ ...BASE, timeline: [TEAM_ROUND], ...REGISTER_OPEN, registration_full: true, spots_left: 0 })
+    hackathonsApi.register.mockRejectedValue(apiError('REGISTRATIONS_FULL'))
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter initialEntries={['/hackathons/h1']}>
+        <Routes>
+          <Route path="/hackathons/:hackathonId" element={<HackathonDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await user.click(await screen.findByRole('button', { name: 'Register' }))
+    expect(await screen.findByText('Registrations are full')).toBeInTheDocument()
+    await waitFor(() => expect(hackathonsApi.get).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole('button', { name: 'Register' })).not.toBeInTheDocument()
+    expect(screen.queryByText('1 spot left')).not.toBeInTheDocument()
   })
 })
 
