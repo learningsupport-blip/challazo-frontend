@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { evaluationRequirementsApi } from '../../api/evaluationRequirements'
+import { productsApi } from '../../api/products'
+import { batchesApi, universitiesApi } from '../../api/universities'
+import { useAdminPath } from '../../hooks/useAdminPath'
+import RegistrationEligibilityFields from './RegistrationEligibilityFields'
+import {
+  registrationBlocker,
+  registrationFormFrom,
+  registrationPayload,
+} from './registrationRules'
 import { themesApi } from '../../api/themes'
 import { useAsync } from '../../hooks/useAsync'
 import Alert from '../ui/Alert'
@@ -122,6 +132,45 @@ const SCALAR_FIELDS = ['name', 'description', 'start_date', 'end_date', 'guideli
 const PATCH_SCALAR_FIELDS = [...SCALAR_FIELDS, 'evaluator_guidelines', 'start_time', 'end_time']
 const FORM_STEPS = DRAFT_STEPS
 const REVIEW_INDEX = FORM_STEPS.length - 1
+const ELIGIBILITY_INDEX = draftStepIndex('eligibility')
+const NO_JOIN_OPTIONS = { products: [], campuses: [] }
+
+/**
+ * Options for "Who can join" before the hackathon exists (registration-settings
+ * needs a hackathon id): every product, and NIAT campuses with their batches.
+ * Custom roles without Product Management fall back to the public product list.
+ */
+async function loadJoinOptions() {
+  const products = await productsApi.adminList().catch(() => productsApi.list())
+  const universities = await universitiesApi.list()
+  const niat = (Array.isArray(universities) ? universities : []).filter(
+    (university) => (university.college_type || 'NIAT') === 'NIAT',
+  )
+  const campuses = await Promise.all(
+    niat.map(async (university) => {
+      const batches = await batchesApi.list(university.id).catch(() => [])
+      return {
+        id: university.id,
+        name: university.name,
+        location: university.location,
+        display_label: university.display_label,
+        batches: (Array.isArray(batches) ? batches : []).map((batch) => ({
+          id: batch.id,
+          name: batch.name,
+        })),
+      }
+    }),
+  )
+  return { products: Array.isArray(products) ? products : [], campuses }
+}
+
+/** Draft products as the wizard's "Who can join" form; registration starts on. */
+function initialJoinForm(initialValue) {
+  return registrationFormFrom({
+    all_products: initialValue?.all_products,
+    product_ids: initialValue?.product_ids,
+  })
+}
 const BASICS_FIELDS = [
   'name',
   'description',
@@ -241,7 +290,11 @@ function clampTimelineDates(timeline, hackathonStart, hackathonEnd) {
   return timeline.map((round) => normalizeRoundDates(round, hackathonStart, hackathonEnd))
 }
 
-function validate(form, banner, { editing = false, initialForm = null } = {}) {
+function validate(
+  form,
+  banner,
+  { editing = false, initialForm = null, join = null, joinOptions = NO_JOIN_OPTIONS } = {},
+) {
   const errors = {}
   SCALAR_FIELDS.forEach((field) => {
     const blank = RICH_TEXT_FIELDS.includes(field)
@@ -328,6 +381,11 @@ function validate(form, banner, { editing = false, initialForm = null } = {}) {
 
   if (banner && !IMAGE_TYPES.includes(banner.type)) {
     errors.banner = 'Choose a JPEG, PNG, WebP, or GIF image'
+  }
+  // "Who can join" is edited in the wizard only when creating.
+  if (!editing && join) {
+    const blocker = registrationBlocker(join, joinOptions.products, joinOptions.campuses)
+    if (blocker) errors.eligibility = blocker
   }
   return errors
 }
@@ -416,6 +474,7 @@ function errorBelongsToStep(key, step) {
   if (step === 3) return key.startsWith('timeline.')
   if (step === 4) return key.startsWith('prizes.')
   if (step === 5) return key === 'banner'
+  if (step === ELIGIBILITY_INDEX) return key === 'eligibility'
   return true
 }
 
@@ -466,8 +525,19 @@ export default function HackathonForm({
   'use no memo'
   const draftMode = Boolean(draftId)
   const editing = !!initialValue && !draftMode
+  const toAdminPath = useAdminPath()
   const initialForm = useMemo(() => createInitialForm(initialValue), [initialValue])
-  const validationOptions = useMemo(() => ({ editing, initialForm }), [editing, initialForm])
+  const [joinForm, setJoinForm] = useState(() => initialJoinForm(initialValue))
+  const {
+    data: joinOptionsData,
+    loading: joinOptionsLoading,
+    error: joinOptionsError,
+  } = useAsync(() => loadJoinOptions(), { enabled: !editing })
+  const joinOptions = joinOptionsData || NO_JOIN_OPTIONS
+  const validationOptions = useMemo(
+    () => ({ editing, initialForm, join: joinForm, joinOptions }),
+    [editing, initialForm, joinForm, joinOptions],
+  )
   const missingEvaluatorGuidelines = editing && guidelineBlank(initialForm.evaluator_guidelines)
   const [form, setForm] = useState(initialForm)
   const [banner, setBanner] = useState(null)
@@ -710,9 +780,14 @@ export default function HackathonForm({
     setSavingStep(true)
     setStepError('')
     try {
+      // "Who can join" keeps its own form; only the products go on the draft.
+      const joinBody = registrationPayload(joinForm, joinOptions.products, joinOptions.campuses)
       await onSaveStep?.({
         stepKey,
-        patch: draftPatch(stepKey, form),
+        patch:
+          stepKey === 'eligibility'
+            ? { all_products: joinBody.all_products, product_ids: joinBody.product_ids }
+            : draftPatch(stepKey, form),
         currentStep: FORM_STEPS[nextIndex].key,
         completedSteps: nextCompleted,
         banner,
@@ -746,7 +821,10 @@ export default function HackathonForm({
     setSavingStep(true)
     setStepError('')
     try {
-      await onPublish?.()
+      // Products are already on the draft; the rest is saved after publish.
+      await onPublish?.({
+        registration: registrationPayload(joinForm, joinOptions.products, joinOptions.campuses),
+      })
     } catch (err) {
       const blamed = draftErrorStep(err)
       if (blamed) moveToStep(draftStepIndex(blamed))
@@ -1364,10 +1442,53 @@ export default function HackathonForm({
         </CardBody>
       </Card>
 
-      <Card className={`hackathon-form-card ${step !== REVIEW_INDEX ? 'wizard-step-hidden' : ''}`}>
+      <Card className={`hackathon-form-card ${step !== ELIGIBILITY_INDEX ? 'wizard-step-hidden' : ''}`}>
         <CardHeader>
           <div className="hackathon-form-heading">
             <span className="hackathon-form-heading__number">07</span>
+            <div><h3>Who can join</h3><p>Choose the products, and who can register.</p></div>
+          </div>
+          <span className="hackathon-form-heading__icon"><Icon name="users" size={20} /></span>
+        </CardHeader>
+        <CardBody className="stack-md">
+          {editing ? (
+            <Alert variant="info">
+              Change products and registration in{' '}
+              <Link
+                to={toAdminPath(`/admin/hackathons/${initialValue.id}/settings`)}
+                className="font-medium underline"
+              >
+                Settings → Registration
+              </Link>
+              .
+            </Alert>
+          ) : joinOptionsLoading && !joinOptionsData ? (
+            <p className="text-sm text-muted">Loading products and campuses…</p>
+          ) : joinOptionsError ? (
+            <Alert variant="danger">
+              Products and campuses could not be loaded: {joinOptionsError.message}
+            </Alert>
+          ) : (
+            <RegistrationEligibilityFields
+              form={joinForm}
+              onChange={(next) => {
+                setJoinForm(next)
+                setErrors((current) => ({ ...current, eligibility: undefined, form: undefined }))
+              }}
+              products={joinOptions.products}
+              campuses={joinOptions.campuses}
+            />
+          )}
+          {errors.eligibility && (
+            <span className="field__error" role="alert">{errors.eligibility}</span>
+          )}
+        </CardBody>
+      </Card>
+
+      <Card className={`hackathon-form-card ${step !== REVIEW_INDEX ? 'wizard-step-hidden' : ''}`}>
+        <CardHeader>
+          <div className="hackathon-form-heading">
+            <span className="hackathon-form-heading__number">08</span>
             <div><h3>Review and publish</h3><p>Check every section, then publish the hackathon.</p></div>
           </div>
           <span className="hackathon-form-heading__icon"><Icon name="checkCircle" size={20} /></span>

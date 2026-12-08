@@ -47,7 +47,7 @@ export default function DraftsInbox({ drafts, onDiscard, discardingId = '' }) {
               </div>
 
               <ol className="drafts-inbox__checklist" aria-label="Sections completed">
-                {DRAFT_STEPS.map((item) => {
+                {DRAFT_STEPS.filter((item) => !item.clientOnly).map((item) => {
                   const done = completed.includes(item.key)
                   return (
                     <li key={item.key} className={done ? 'is-done' : ''} title={item.label}>

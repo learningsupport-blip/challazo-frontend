@@ -26,7 +26,7 @@ import styles from './HackathonVisibilityPanel.module.css'
  * `groups` lets batches sit under their university; a group with no label is
  * a plain list.
  */
-function SelectionCard({ icon, title, allLabel, allOn, onAll, groups, isChecked, onToggle, empty, disabled }) {
+export function SelectionCard({ icon, title, allLabel, allOn, onAll, groups, isChecked, onToggle, empty, disabled }) {
   const rows = groups.flatMap((group) => group.rows)
   const checkedCount = rows.filter((row) => isChecked(row.id)).length
   return (
