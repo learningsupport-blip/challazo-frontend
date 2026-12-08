@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { hackathonsApi } from '../../api/hackathons'
 import RoundParticipation from '../../components/hackathons/RoundParticipation'
 import RegistrationStatus from '../../components/hackathons/RegistrationStatus'
+import RegistrationsPanel from '../../components/hackathons/RegistrationsPanel'
 import { needsRegistration } from '../../components/hackathons/registrationRules'
 import LeaderboardPanel from '../../components/hackathons/LeaderboardPanel'
 import WinnerAnnouncementPanel from '../../components/hackathons/WinnerAnnouncementPanel'
@@ -644,6 +645,16 @@ export default function HackathonDetailPage() {
           </Accordion>
         )}
 
+        {isAdmin && (
+          <Accordion
+            icon="users"
+            title="Registrations"
+            description="Students registered for this hackathon."
+            lazy
+          >
+            <RegistrationsPanel key={`registrations-${hackathonId}`} hackathonId={hackathonId} />
+          </Accordion>
+        )}
       </div>
 
       {isAdmin && (
