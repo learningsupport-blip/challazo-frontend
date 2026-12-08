@@ -1,6 +1,6 @@
 # Hackathon registration: manual test cases
 
-These steps check hackathon registration and eligibility in a browser: the "Who can join" step when creating a hackathon, Settings → Registration, the student Register button, and the admin Registrations list.
+These steps check hackathon registration and eligibility in a browser: the "Who can join" step when creating a hackathon, Settings → Registration, the student Register and Cancel registration buttons, the card button text, the admin Registrations list with Remove, and the Documents link.
 
 ## Before you start
 
@@ -53,7 +53,7 @@ Use the hackathon from CR-09 (NIAT Program, Hyderabad, 2024-2028), with a publis
 
 | ID | Area | Steps | Expected result |
 |---|---|---|---|
-| SR-01 | Register button | Sign in as student **A**. Open the dashboard. | The hackathon card shows a **Register** button. |
+| SR-01 | Register button | Sign in as student **A**. Open the dashboard. | The hackathon card shows a **Register** button, and its main button says **View & register**. |
 | SR-02 | Register from the card | Click **Register** on the card. | The button changes to **✓ Registered**. The page does not open the hackathon. |
 | SR-03 | Detail page | Open the hackathon. | The top box shows **✓ Registered**. Team, enroll and submit buttons work as before. |
 | SR-04 | Locked until registered | Make a second hackathon like CR-09. As student A, open it without registering. | A **Register** box is at the top. In Rounds, **I am Team Leader**, **I am Team Member**, **Enroll & Submit** and **Submit alone** are greyed out, with "Register to take part". |
@@ -66,11 +66,34 @@ Use the hackathon from CR-09 (NIAT Program, Hyderabad, 2024-2028), with a publis
 | SR-11 | Rules changed while open | As student A, open the second hackathon (not registered). As admin, change its batch to 2026-2030 and save. As student A, click **Register** without reloading. | "You're not eligible for this hackathon" with "This hackathon is only for selected batches". |
 | SR-12 | Phone size | Set the browser to 375px wide. Repeat SR-01, SR-04 and SR-06. | Buttons and messages fit without sideways scrolling. |
 
+## Student: Cancel registration
+
+Use a hackathon like CR-09 with a published team round, as student **A**.
+
+| ID | Area | Steps | Expected result |
+|---|---|---|---|
+| CN-01 | Button on the page only | Register, then open the hackathon. Also look at its card on the dashboard. | On the detail page, a small **Cancel registration** button sits next to **✓ Registered**. The card shows only **✓ Registered**, with no cancel button. |
+| CN-02 | Ask first | Click **Cancel registration**. | A box asks "Cancel your registration for this hackathon?" with **No** and **Yes**. |
+| CN-03 | No | Click **No**. | The box closes. Still **✓ Registered**. |
+| CN-04 | Yes | Click **Cancel registration** → **Yes**. | The top box goes back to **Register**. The round buttons are greyed out with "Register to take part". Reload: still not registered. The card shows **Register** and **View & register**. |
+| CN-05 | Register again | Click **Register**. | **✓ Registered** again and the round buttons work. |
+| CN-06 | After joining a team | Click **I am Team Leader** and create a team (or submit). Click **Cancel registration** → **Yes**. | "You can't cancel after joining a team or submitting." Still **✓ Registered**. |
+| CN-07 | Phone size | At 375px wide, repeat CN-01 and CN-02. | The badge and button fit (they wrap if needed). The box fits the screen. |
+
+## Student: card button text
+
+| ID | Area | Steps | Expected result |
+|---|---|---|---|
+| CB-01 | Not registered | As student **A**, look at a hackathon like CR-09 you have not registered for. | The main button says **View & register**. |
+| CB-02 | Registered | Click **Register** on that card. | The main button changes to **Continue to hackathon** at once. Clicking the card still opens the hackathon. |
+| CB-03 | Not eligible | As student **B** (Chennai), look at the CR-09 card. | **View details**. |
+| CB-04 | Old hackathon | Look at an old hackathon's card (or one with registration off, CR-10). | **View hackathon**, as before. |
+
 ## Admin: Registrations list
 
 | ID | Area | Steps | Expected result |
 |---|---|---|---|
-| RG-01 | Open the list | As admin, open the hackathon from CR-09 → **Registrations**. | A table with Name, Email, Product, Campus, Batch and Registered on, newest first. A total like "1 registered". |
+| RG-01 | Open the list | As admin, open the hackathon from CR-09 → **Registrations**. | A table with Name, Email, Product, Campus, Batch, Registered on and a **Remove** button on each row, newest first. A total like "1 registered". |
 | RG-02 | Empty | Open **Registrations** on a hackathon nobody has registered for. | "No students have registered yet." and "0 registered". |
 | RG-03 | Campus filter | Pick a campus in **Campus**. | Only that campus's students. The **Batch** list now shows only that campus's batches. |
 | RG-04 | Batch filter | Pick a batch. | Only that batch's students. With no match: "No registered students match these filters." |
@@ -78,3 +101,20 @@ Use the hackathon from CR-09 (NIAT Program, Hyderabad, 2024-2028), with a publis
 | RG-06 | Export | With a campus picked, click **Export CSV**. | A CSV downloads with Name, Email, Product, Campus, Batch and Registered At, only for that campus. |
 | RG-07 | Students can't see it | As a student, open the hackathon. | There is no **Registrations** section. |
 | RG-08 | Phone size | At 375px wide, open **Registrations**. | Filters stack. The table scrolls sideways inside its box. |
+| RG-09 | Remove: ask first | Click **Remove** on a student who has not joined a team or submitted. | A box asks "Remove &lt;name&gt;'s registration?" with **Cancel** and **Remove**. **Cancel** closes it and changes nothing. |
+| RG-10 | Remove | Click **Remove** → **Remove**. | The row goes away and the total drops by one. That student sees **Register** again after a reload. |
+| RG-11 | Can't remove | Look at a student who joined a team or submitted. | **Remove** is greyed out, with "Can't remove: already joined a team or submitted" under it (also shown on hover). |
+| RG-12 | Refused by the server | Remove a student who only enrolled solo in a round (they have no team or submission, so the button is on). | "You can't cancel after joining a team or submitting." The row stays. |
+| RG-13 | Last row on a page | With 21 registrations, go to page 2 and remove its only row. | The list goes back to page 1 and the total reads 20. |
+
+## Documents link
+
+| ID | Area | Steps | Expected result |
+|---|---|---|---|
+| DL-01 | Field | Create hackathon → **Basics**. | A **Documents link** field sits right below **Hackathon URL**, same style, with placeholder "https://docs.google.com/..." and "Optional · Google Docs or Drive link". |
+| DL-02 | Saved on the draft | Enter a Google Docs link. **Save and continue**. Reopen the draft from the drafts list. | The link is still there. |
+| DL-03 | Bad link | Enter `docs.google.com/abc` (no https://) and publish the draft (or click **Save and continue** in Edit). | "Enter a complete URL beginning with http:// or https://" on the field. |
+| DL-04 | Published | Publish with the link set. As a student, open the hackathon. | A **Documents** link sits next to the dates. It opens the link in a new tab. |
+| DL-05 | Empty | Open a hackathon with no documents link. | No **Documents** link. |
+| DL-06 | Edit | Edit the hackathon, change the link and save. Then clear it and save. | The student page shows the new link, then nothing. |
+| DL-07 | Phone size | At 375px wide, open a hackathon with a documents link. | The link wraps under the dates without sideways scrolling. |
