@@ -118,7 +118,8 @@ export default function HackathonDetailPage() {
   const [deleteError, setDeleteError] = useState('')
   const [duplicating, setDuplicating] = useState(false)
   const [duplicateError, setDuplicateError] = useState('')
-  const [justRegistered, setJustRegistered] = useState(false)
+  // null: follow the server's is_registered; true / false: changed on this page.
+  const [registeredHere, setRegisteredHere] = useState(null)
 
   /**
    * Copy this hackathon into a new draft and open it in the create wizard,
@@ -194,7 +195,7 @@ export default function HackathonDetailPage() {
 
   // Until registered, team, enroll and submit actions stay off.
   const registrationLocked =
-    isStudent && needsRegistration(hackathon) && !hackathon.is_registered && !justRegistered
+    isStudent && needsRegistration(hackathon) && !(registeredHere ?? hackathon.is_registered)
   const status = getHackathonStatus(hackathon)
   const duration =getHackathonDuration(hackathon.start_date, hackathon.end_date)
   const showEvaluatorGuidelines =
@@ -353,7 +354,11 @@ export default function HackathonDetailPage() {
             (registration_required false) or for staff. */}
         {isStudent && needsRegistration(hackathon) && (
           <section className={`${PANEL} p-4 sm:p-5`}>
-            <RegistrationStatus hackathon={hackathon} onRegistered={() => setJustRegistered(true)} />
+            <RegistrationStatus
+              hackathon={hackathon}
+              onRegistered={() => setRegisteredHere(true)}
+              onCancelled={() => setRegisteredHere(false)}
+            />
           </section>
         )}
 

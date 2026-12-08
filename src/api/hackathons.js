@@ -278,6 +278,10 @@ export const hackathonsApi = {
   register: (hackathonId, options) =>
     api.post(registrationPath(hackathonId, 'register'), undefined, options),
 
+  /** Student cancels their registration. 404 NOT_REGISTERED, 409 REGISTRATION_IN_USE. */
+  cancelRegistration: (hackathonId, options) =>
+    api.delete(registrationPath(hackathonId, 'register'), options),
+
   /** Admin: `{ items, total, page, page_size }`, newest first. */
   registrations: (hackathonId, filters = {}, options) =>
     api.get(
