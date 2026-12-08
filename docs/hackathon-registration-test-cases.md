@@ -103,8 +103,8 @@ Use a hackathon like CR-09 with a published team round, as student **A**.
 | RG-08 | Phone size | At 375px wide, open **Registrations**. | Filters stack. The table scrolls sideways inside its box. |
 | RG-09 | Remove: ask first | Click **Remove** on a student who has not joined a team or submitted. | A box asks "Remove &lt;name&gt;'s registration?" with **Cancel** and **Remove**. **Cancel** closes it and changes nothing. |
 | RG-10 | Remove | Click **Remove** → **Remove**. | The row goes away and the total drops by one. That student sees **Register** again after a reload. |
-| RG-11 | Can't remove | Look at a student who joined a team or submitted. | **Remove** is greyed out, with "Can't remove: already joined a team or submitted" under it (also shown on hover). |
-| RG-12 | Refused by the server | Remove a student who only enrolled solo in a round (they have no team or submission, so the button is on). | "You can't cancel after joining a team or submitting." The row stays. |
+| RG-11 | Can't remove | Look at a student who joined a team, enrolled in a round (solo too) or submitted. | **Remove** is greyed out, with "Can't remove: student has already joined a team, enrolled or submitted." under it (also shown on hover). |
+| RG-12 | Refused by the server | Open **Registrations**, then as that student enroll in a round. Without reloading, as admin click **Remove** → **Remove** on them. | "Can't remove: student has already joined a team, enrolled or submitted." The row stays. |
 | RG-13 | Last row on a page | With 21 registrations, go to page 2 and remove its only row. | The list goes back to page 1 and the total reads 20. |
 
 ## Documents link

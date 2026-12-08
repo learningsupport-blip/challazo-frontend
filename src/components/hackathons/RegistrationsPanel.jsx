@@ -9,10 +9,10 @@ import Icon from '../ui/Icon'
 import { Select } from '../ui/Input'
 import Modal from '../ui/Modal'
 import { LoadingBlock } from '../ui/Spinner'
-import { participationErrorMessage } from './errorCodes'
+import { participationErrorCode, participationErrorMessage } from './errorCodes'
 
 const REGISTRATIONS_PAGE_SIZE = 20
-const IN_USE_HINT = "Can't remove: already joined a team or submitted"
+const IN_USE_HINT = "Can't remove: student has already joined a team, enrolled or submitted."
 
 /**
  * Admin: students registered for one hackathon, newest first, with campus and
@@ -72,7 +72,11 @@ export default function RegistrationsPanel({ hackathonId }) {
     const ok = await hackathonsApi.removeRegistration(hackathonId, removing.user_id).then(
       () => true,
       (err) => {
-        setRemoveError(participationErrorMessage(err, 'Could not remove this registration.'))
+        setRemoveError(
+          participationErrorCode(err) === 'REGISTRATION_IN_USE'
+            ? IN_USE_HINT
+            : participationErrorMessage(err, 'Could not remove this registration.'),
+        )
         return false
       },
     )
@@ -160,7 +164,8 @@ export default function RegistrationsPanel({ hackathonId }) {
             </thead>
             <tbody>
               {items.map((item) => {
-                const inUse = item.has_team === true || item.has_submission === true
+                // The backend applies the same rule when removing.
+                const inUse = item.can_remove === false
                 return (
                   <tr key={item.id}>
                     <td style={{ fontWeight: 600 }}>{item.name || '—'}</td>

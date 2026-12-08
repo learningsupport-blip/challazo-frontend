@@ -420,13 +420,31 @@ describe('Admin: remove a registration', () => {
     batch_name: '2024-2028',
     registered_at: '2026-12-08T10:00:00+05:30',
     has_team: false,
+    has_enrollment: false,
     has_submission: false,
+    can_remove: true,
     ...fields,
   })
   const ASHA = ROW({ id: 'h1_u1', user_id: 'u1', name: 'Asha', email: 'asha@example.com' })
-  const RAVI = ROW({ id: 'h1_u2', user_id: 'u2', name: 'Ravi', email: 'ravi@example.com', has_team: true })
-  const MEERA = ROW({ id: 'h1_u3', user_id: 'u3', name: 'Meera', email: 'meera@example.com', has_submission: true })
-  const IN_USE_HINT = "Can't remove: already joined a team or submitted"
+  const RAVI = ROW({
+    id: 'h1_u2',
+    user_id: 'u2',
+    name: 'Ravi',
+    email: 'ravi@example.com',
+    has_team: true,
+    has_enrollment: true,
+    can_remove: false,
+  })
+  // Enrolled solo: no team, no submission, but the backend still says no.
+  const MEERA = ROW({
+    id: 'h1_u3',
+    user_id: 'u3',
+    name: 'Meera',
+    email: 'meera@example.com',
+    has_enrollment: true,
+    can_remove: false,
+  })
+  const IN_USE_HINT = "Can't remove: student has already joined a team, enrolled or submitted."
 
   let rows
   beforeEach(() => {
@@ -475,7 +493,7 @@ describe('Admin: remove a registration', () => {
     expect(screen.getByText('Asha')).toBeInTheDocument()
   })
 
-  it('disables Remove with a hint when the student has a team or a submission', async () => {
+  it('disables Remove with a hint when can_remove is false', async () => {
     renderList()
     await screen.findByText('Asha')
     expect(removeButton('Asha')).toBeEnabled()
@@ -485,15 +503,25 @@ describe('Admin: remove a registration', () => {
     expect(removeButton('Ravi').parentElement).toHaveAttribute('title', IN_USE_HINT)
   })
 
-  it('shows the REGISTRATION_IN_USE message and keeps the row', async () => {
-    hackathonsApi.removeRegistration.mockRejectedValue(apiError('REGISTRATION_IN_USE'))
+  it('follows can_remove, not the other flags', async () => {
+    rows = [ROW({ id: 'h1_u4', user_id: 'u4', name: 'Kiran', has_team: true, can_remove: true })]
+    renderList()
+    await screen.findByText('Kiran')
+    expect(removeButton('Kiran')).toBeEnabled()
+    expect(screen.queryByText(IN_USE_HINT)).not.toBeInTheDocument()
+  })
+
+  it('shows the admin wording for REGISTRATION_IN_USE and keeps the row', async () => {
+    hackathonsApi.removeRegistration.mockRejectedValue(
+      apiError('REGISTRATION_IN_USE', "You can't cancel after joining a team or submitting."),
+    )
+    rows = [ASHA]
     const user = renderList()
     await screen.findByText('Asha')
     await user.click(removeButton('Asha'))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
-    expect(
-      await screen.findByText("You can't cancel after joining a team or submitting."),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(IN_USE_HINT)).toBeInTheDocument()
+    expect(screen.queryByText("You can't cancel after joining a team or submitting.")).not.toBeInTheDocument()
     expect(screen.getByText('Asha')).toBeInTheDocument()
   })
 })
