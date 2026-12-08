@@ -24,7 +24,7 @@ import {
  * a team member in round 2 — so each card owns its own ParticipationPanel and
  * only reveals "Submit for {title}" once that round reports can_submit.
  */
-export default function RoundParticipation({ hackathon, round, roundIndex }) {
+export default function RoundParticipation({ hackathon, round, roundIndex, locked = false }) {
   const navigate = useNavigate()
   const [participation, setParticipation] = useState(null)
   const [blockNotice, setBlockNotice] = useState('')
@@ -86,6 +86,7 @@ export default function RoundParticipation({ hackathon, round, roundIndex }) {
           hackathonId={hackathon.id}
           roundIndex={roundIndex}
           round={round}
+          locked={locked}
           onState={(next) => {
             setParticipation(next)
             setBlockNotice('')
@@ -108,8 +109,9 @@ export default function RoundParticipation({ hackathon, round, roundIndex }) {
         <div className="stack-sm">
           <Button
             type="button"
-            variant={canContinue ? 'accent' : 'secondary'}
+            variant={canContinue && !locked ? 'accent' : 'secondary'}
             leftIcon={<Icon name="upload" size={17} />}
+            disabled={locked}
             onClick={() => {
               if (!canContinue) {
                 setBlockNotice(

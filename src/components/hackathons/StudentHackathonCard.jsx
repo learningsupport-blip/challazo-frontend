@@ -4,6 +4,7 @@ import { getHackathonStatus } from '../../utils/hackathons'
 import { formatScheduleRange } from '../../utils/schedule'
 import { BADGE, BADGE_CLOSING, BADGE_NEUTRAL, BADGE_OPEN, BTN_GHOST, BTN_VOLT, PANEL } from '../drop/theme'
 import Icon from '../ui/Icon'
+import RegistrationStatus from './RegistrationStatus'
 
 /** How many themes show before "+N more". */
 const THEME_LIMIT = 3
@@ -110,6 +111,9 @@ export default function StudentHackathonCard({ hackathon }) {
             )}
           </div>
         </div>
+
+        {/* Register / Registered / not eligible; nothing for old hackathons. */}
+        <RegistrationStatus hackathon={hackathon} variant="card" />
 
         <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
           <span className={`${BTN_VOLT} pointer-events-none min-h-9 px-3.5 text-[13px]`} aria-hidden="true">

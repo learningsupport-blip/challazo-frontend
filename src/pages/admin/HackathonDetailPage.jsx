@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { hackathonsApi } from '../../api/hackathons'
 import RoundParticipation from '../../components/hackathons/RoundParticipation'
+import RegistrationStatus from '../../components/hackathons/RegistrationStatus'
+import { needsRegistration } from '../../components/hackathons/registrationRules'
 import LeaderboardPanel from '../../components/hackathons/LeaderboardPanel'
 import WinnerAnnouncementPanel from '../../components/hackathons/WinnerAnnouncementPanel'
 import { participationErrorMessage } from '../../components/hackathons/errorCodes'
@@ -115,6 +117,7 @@ export default function HackathonDetailPage() {
   const [deleteError, setDeleteError] = useState('')
   const [duplicating, setDuplicating] = useState(false)
   const [duplicateError, setDuplicateError] = useState('')
+  const [justRegistered, setJustRegistered] = useState(false)
 
   /**
    * Copy this hackathon into a new draft and open it in the create wizard,
@@ -188,8 +191,11 @@ export default function HackathonDetailPage() {
     )
   }
 
+  // Until registered, team, enroll and submit actions stay off.
+  const registrationLocked =
+    isStudent && needsRegistration(hackathon) && !hackathon.is_registered && !justRegistered
   const status = getHackathonStatus(hackathon)
-  const duration = getHackathonDuration(hackathon.start_date, hackathon.end_date)
+  const duration =getHackathonDuration(hackathon.start_date, hackathon.end_date)
   const showEvaluatorGuidelines =
     (isAdmin || isEvaluator) && String(hackathon.evaluator_guidelines || '').trim()
   const missingEvaluatorGuidelines =
@@ -342,6 +348,14 @@ export default function HackathonDetailPage() {
       {/* Everything below the summary is an accordion, so the page opens as a
           short index of the hackathon and each part is expanded on demand. */}
       <div className="flex flex-col gap-4">
+        {/* Register / Registered / not eligible. Nothing for old hackathons
+            (registration_required false) or for staff. */}
+        {isStudent && needsRegistration(hackathon) && (
+          <section className={`${PANEL} p-4 sm:p-5`}>
+            <RegistrationStatus hackathon={hackathon} onRegistered={() => setJustRegistered(true)} />
+          </section>
+        )}
+
         <Accordion
           icon="sparkles"
           title="Themes Released"
@@ -390,6 +404,7 @@ export default function HackathonDetailPage() {
                   hackathon={hackathon}
                   round={round}
                   roundIndex={index}
+                  locked={registrationLocked}
                 />
               ))}
             </div>

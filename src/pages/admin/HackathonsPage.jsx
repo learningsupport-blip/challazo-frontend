@@ -22,6 +22,7 @@ import {
 } from '../../components/drop/theme'
 import Alert from '../../components/ui/Alert'
 import DraftsInbox from '../../components/hackathons/DraftsInbox'
+import RegistrationStatus from '../../components/hackathons/RegistrationStatus'
 import EmptyState from '../../components/ui/EmptyState'
 import Icon from '../../components/ui/Icon'
 import { LoadingBlock } from '../../components/ui/Spinner'
@@ -376,6 +377,9 @@ export default function HackathonsPage() {
                   </p>
 
                   <ThemeChips themes={hackathon.themes} />
+
+                  {/* Students only: Register / Registered / not eligible. */}
+                  <RegistrationStatus hackathon={hackathon} variant="card" />
 
                   <div className="mt-auto flex items-center justify-between gap-3 border-t border-hairline pt-4">
                     <div className="min-w-0">

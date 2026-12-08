@@ -140,6 +140,15 @@ export function registrationPayload(form, products, campuses) {
   }
 }
 
+/**
+ * True when this student sees the registration UI: the hackathon requires it
+ * and the response carries the student's own is_registered. Old hackathons
+ * (registration_required false) and staff views show nothing new.
+ */
+export function needsRegistration(hackathon) {
+  return hackathon?.registration_required === true && typeof hackathon.is_registered === 'boolean'
+}
+
 /** Why the form cannot be saved yet, or '' when it can. */
 export function registrationBlocker(form, products, campuses) {
   if (!form.allProducts && form.productIds.size === 0) {
