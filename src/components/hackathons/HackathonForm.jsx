@@ -6,6 +6,7 @@ import { batchesApi, universitiesApi } from '../../api/universities'
 import { useAdminPath } from '../../hooks/useAdminPath'
 import RegistrationEligibilityFields from './RegistrationEligibilityFields'
 import {
+  maxRegistrationsError,
   registrationBlocker,
   registrationFormFrom,
   registrationPayload,
@@ -173,6 +174,7 @@ function initialJoinForm(initialValue) {
     registration_required: initialValue?.registration_required,
     eligible_university_ids: initialValue?.eligible_university_ids,
     eligible_batch_ids: initialValue?.eligible_batch_ids,
+    max_registrations: initialValue?.max_registrations,
   })
 }
 
@@ -396,6 +398,9 @@ function validate(
   if (!editing && join) {
     const blocker = registrationBlocker(join, joinOptions.products, joinOptions.campuses)
     if (blocker) errors.eligibility = blocker
+    // Shown on the field itself; listed here so the step cannot be passed.
+    const maxError = maxRegistrationsError(join)
+    if (maxError) errors.max_registrations = maxError
   }
   return errors
 }
@@ -485,7 +490,7 @@ function errorBelongsToStep(key, step) {
   if (step === 3) return key.startsWith('timeline.')
   if (step === 4) return key.startsWith('prizes.')
   if (step === 5) return key === 'banner'
-  if (step === ELIGIBILITY_INDEX) return key === 'eligibility'
+  if (step === ELIGIBILITY_INDEX) return key === 'eligibility' || key === 'max_registrations'
   return true
 }
 
@@ -787,6 +792,8 @@ export default function HackathonForm({
     }
 
     const stepKey = FORM_STEPS[current].key
+    // The API refuses a limit below 1; the field already says why.
+    if (stepKey === 'who_can_join' && maxRegistrationsError(joinForm)) return
     const nextCompleted = withStepCompleted(completedSteps, stepKey)
     setSavingStep(true)
     setStepError('')

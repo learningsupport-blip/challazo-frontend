@@ -198,6 +198,7 @@ describe('Create wizard: Who can join', () => {
       registration_required: false,
       eligible_university_ids: ['u-hyd'],
       eligible_batch_ids: ['b-1'],
+      max_registrations: null,
       current_step: 'review',
       completed_steps: ['basics', 'guidelines', 'themes', 'timeline', 'prizes', 'banner', 'who_can_join'],
     })
@@ -313,6 +314,7 @@ describe('Settings: Registration panel', () => {
         // Every campus is now checked, so it is saved as "all".
         eligible_university_ids: [],
         eligible_batch_ids: ['b-2'],
+        max_registrations: null,
       }),
     )
     expect(await screen.findByText('Registration settings saved.')).toBeInTheDocument()

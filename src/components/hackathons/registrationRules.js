@@ -7,7 +7,8 @@
  * is saved as an empty list, which the API reads as every campus / batch.
  *
  * Form state: { registrationRequired, allProducts, productIds: Set,
- * allCampuses, campusIds: Set, allBatches, batchIds: Set }.
+ * allCampuses, campusIds: Set, allBatches, batchIds: Set, maxRegistrations }.
+ * maxRegistrations is the input's text: '' means no limit (sent as null).
  *
  * Options: products [{ id, name, category, is_active }] and campuses
  * [{ id, name, location, display_label, batches: [{ id, name }] }] — the shape
@@ -28,6 +29,7 @@ export function emptyRegistrationForm() {
     campusIds: new Set(),
     allBatches: true,
     batchIds: new Set(),
+    maxRegistrations: '',
   }
 }
 
@@ -44,7 +46,27 @@ export function registrationFormFrom(saved = {}) {
     campusIds: new Set(campusIds),
     allBatches: batchIds.length === 0,
     batchIds: new Set(batchIds),
+    maxRegistrations:
+      Number.isInteger(saved.max_registrations) && saved.max_registrations > 0
+        ? String(saved.max_registrations)
+        : '',
   }
+}
+
+/** Why the "Maximum registrations" text cannot be saved, or '' when it can. */
+export function maxRegistrationsError(form) {
+  const text = String(form.maxRegistrations ?? '').trim()
+  if (!text) return ''
+  if (!/^\d+$/.test(text) || Number(text) < 1) {
+    return 'Enter a whole number of 1 or more, or leave it empty'
+  }
+  return ''
+}
+
+/** The limit to send: a number, or null for no limit. */
+function maxRegistrationsValue(form) {
+  const text = String(form.maxRegistrations ?? '').trim()
+  return text && !maxRegistrationsError(form) ? Number(text) : null
 }
 
 /** True when NIAT students can be in: all products, or a NIAT product is picked. */
@@ -137,6 +159,7 @@ export function registrationPayload(form, products, campuses) {
     eligible_university_ids: niat && !form.allCampuses ? [...form.campusIds] : [],
     eligible_batch_ids:
       niat && !form.allBatches ? [...form.batchIds].filter((id) => allowed.has(id)) : [],
+    max_registrations: maxRegistrationsValue(form),
   }
 }
 

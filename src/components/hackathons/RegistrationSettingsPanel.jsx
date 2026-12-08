@@ -4,9 +4,14 @@ import Alert from '../ui/Alert'
 import Button from '../ui/Button'
 import Icon from '../ui/Icon'
 import { LoadingBlock } from '../ui/Spinner'
-import { participationErrorMessage } from './errorCodes'
+import {
+  maxBelowCurrentMessage,
+  participationErrorCode,
+  participationErrorMessage,
+} from './errorCodes'
 import RegistrationEligibilityFields from './RegistrationEligibilityFields'
 import {
+  maxRegistrationsError,
   registrationBlocker,
   registrationFormFrom,
   registrationPayload,
@@ -25,7 +30,8 @@ function optionsFrom(payload) {
  * NIAT campuses and batches may. GET registration-settings brings the saved
  * values and the options; one PUT saves them and its answer replaces the form.
  * 422 codes (CAMPUS_NOT_NIAT, UNKNOWN_BATCH, BATCH_NOT_IN_CAMPUSES,
- * INVALID_PRODUCTS) show as plain messages.
+ * INVALID_PRODUCTS) show as plain messages; MAX_BELOW_CURRENT shows on the
+ * Maximum registrations field with the current count.
  *
  * Written without try/finally so the React Compiler can optimise it.
  */
@@ -37,6 +43,8 @@ export default function RegistrationSettingsPanel({ hackathonId }) {
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [message, setMessage] = useState('')
+  // MAX_BELOW_CURRENT, shown on the Maximum registrations field.
+  const [limitError, setLimitError] = useState('')
 
   const apply = (payload) => {
     setOptions(optionsFrom(payload))
@@ -69,23 +77,38 @@ export default function RegistrationSettingsPanel({ hackathonId }) {
   const change = (next) => {
     setMessage('')
     setSaveError('')
+    setLimitError('')
     setForm(next)
   }
 
   const save = async () => {
     setSaving(true)
     setSaveError('')
+    setLimitError('')
     setMessage('')
 
+    let belowCurrent = false
     const payload = await hackathonsApi
       .updateRegistrationSettings(
         hackathonId,
         registrationPayload(form, options.products, options.campuses),
       )
       .catch((error) => {
-        setSaveError(participationErrorMessage(error, 'Unable to save registration settings.'))
+        if (participationErrorCode(error) === 'MAX_BELOW_CURRENT') belowCurrent = true
+        else setSaveError(participationErrorMessage(error, 'Unable to save registration settings.'))
         return null
       })
+
+    if (belowCurrent) {
+      // The error carries no count; read the current one.
+      const fresh = await hackathonsApi.registrationSettings(hackathonId).catch(() => null)
+      const count = Number(fresh?.registered_count)
+      setLimitError(
+        Number.isFinite(count)
+          ? maxBelowCurrentMessage(count)
+          : "The limit can't be lower than the students already registered.",
+      )
+    }
 
     setSaving(false)
     if (!payload) return
@@ -105,6 +128,8 @@ export default function RegistrationSettingsPanel({ hackathonId }) {
   }
 
   const blocker = registrationBlocker(form, options.products, options.campuses)
+  // Shown on the field, so it only turns Save off here.
+  const maxError = maxRegistrationsError(form)
 
   return (
     <div className="stack-md">
@@ -117,6 +142,7 @@ export default function RegistrationSettingsPanel({ hackathonId }) {
         products={options.products}
         campuses={options.campuses}
         disabled={saving}
+        limitError={limitError}
       />
 
       <div className={styles.footer}>
@@ -126,7 +152,7 @@ export default function RegistrationSettingsPanel({ hackathonId }) {
             {blocker}
           </p>
         )}
-        <Button variant="accent" loading={saving} disabled={Boolean(blocker)} onClick={save}>
+        <Button variant="accent" loading={saving} disabled={Boolean(blocker || maxError)} onClick={save}>
           Save registration
         </Button>
       </div>

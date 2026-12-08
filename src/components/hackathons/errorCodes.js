@@ -51,6 +51,12 @@ const MESSAGES = {
   INVALID_PRODUCTS: 'One of the selected products is not valid. Reload and pick again.',
 }
 
+/** MAX_BELOW_CURRENT: the API's error has no count, so the caller passes it. */
+export function maxBelowCurrentMessage(count) {
+  const students = count === 1 ? '1 student' : `${count} students`
+  return `Already ${students} registered. The limit can't be lower than that.`
+}
+
 /** Why a student cannot register, in simple words. */
 export const NOT_ELIGIBLE_REASONS = {
   PRODUCT_NOT_ELIGIBLE: "This hackathon isn't open to your program",

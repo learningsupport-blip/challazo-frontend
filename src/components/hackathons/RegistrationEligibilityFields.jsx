@@ -1,10 +1,12 @@
 import { PRODUCT_CATEGORY_LABELS } from '../../api/products'
 import Icon from '../ui/Icon'
+import Input from '../ui/Input'
 import { SelectionCard } from './HackathonVisibilityPanel'
 import {
   isBatchChecked,
   isCampusChecked,
   isProductChecked,
+  maxRegistrationsError,
   niatSelected,
   setAllBatches,
   setAllCampuses,
@@ -16,7 +18,8 @@ import {
 } from './registrationRules'
 
 /**
- * "Who can join": products, the Registration required switch, and — only when
+ * "Who can join": products, the Registration required switch, the optional
+ * maximum registrations, and — only when
  * NIAT is among the products — the eligible campuses, then their batches
  * grouped by campus. Shared by the create wizard and Settings → Registration.
  * Rules live in registrationRules.js.
@@ -27,6 +30,8 @@ export default function RegistrationEligibilityFields({
   products,
   campuses,
   disabled = false,
+  /** A limit refused by the API (MAX_BELOW_CURRENT), shown on the field. */
+  limitError = '',
 }) {
   const showNiat = niatSelected(form, products)
 
@@ -94,6 +99,21 @@ export default function RegistrationEligibilityFields({
           </small>
         </span>
       </label>
+
+      <div className="max-w-xs">
+        <Input
+          label="Maximum registrations"
+          type="number"
+          inputMode="numeric"
+          min={1}
+          step={1}
+          hint="Leave empty for no limit."
+          value={form.maxRegistrations}
+          disabled={disabled}
+          onChange={(event) => onChange({ ...form, maxRegistrations: event.target.value })}
+          error={maxRegistrationsError(form) || limitError}
+        />
+      </div>
 
       {showNiat && (
         <div className="stack-sm">
