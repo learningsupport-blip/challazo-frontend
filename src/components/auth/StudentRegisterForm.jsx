@@ -120,14 +120,6 @@ export default function StudentRegisterForm() {
     }
   }
 
-  // "Change" on a verified email: unlock it and throw the verification away,
-  // so whatever address ends up there needs a new code.
-  const changeEmail = () => {
-    verification.forgetSession()
-    setErrors((prev) => ({ ...prev, email: undefined }))
-    setSubmitError('')
-  }
-
   const updateNxtwave = (event) => {
     const value = event.target.value
     // "No" puts the student on the General product (backend): drop any pick.
@@ -248,7 +240,6 @@ export default function StudentRegisterForm() {
         onConfirm={verification.confirmEmailOtp}
         onResend={verification.sendEmailOtp}
         confirmLabel="Confirm"
-        onChangeValue={changeEmail}
         extra={emailField}
       />
 
