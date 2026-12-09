@@ -9,6 +9,7 @@ import PageHeader from '../../components/layout/PageHeader'
 import BulkApprovePanel from '../../components/hackathons/BulkApprovePanel'
 import HackathonVisibilityPanel from '../../components/hackathons/HackathonVisibilityPanel'
 import ManageEvaluatorsPanel from '../../components/hackathons/ManageEvaluatorsPanel'
+import RegistrationSettingsPanel from '../../components/hackathons/RegistrationSettingsPanel'
 import ReportPublishingPanel from '../../components/hackathons/ReportPublishingPanel'
 import SubmissionLimitPanel from '../../components/hackathons/SubmissionLimitPanel'
 import VideoAnalysisPromptsPanel from '../../components/hackathons/VideoAnalysisPromptsPanel'
@@ -91,6 +92,15 @@ export default function HackathonSettingsPage() {
           lazy
         >
           <HackathonVisibilityPanel key={`visibility-${hackathonId}`} hackathonId={hackathonId} />
+        </Accordion>
+
+        <Accordion
+          icon="users"
+          title="Registration"
+          description="Whether students must register, and which products, campuses and batches can."
+          lazy
+        >
+          <RegistrationSettingsPanel key={`registration-${hackathonId}`} hackathonId={hackathonId} />
         </Accordion>
 
         <Accordion

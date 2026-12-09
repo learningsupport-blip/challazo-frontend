@@ -4,6 +4,8 @@ import { getHackathonStatus } from '../../utils/hackathons'
 import { formatScheduleRange } from '../../utils/schedule'
 import { BADGE, BADGE_CLOSING, BADGE_NEUTRAL, BADGE_OPEN, BTN_GHOST, BTN_VOLT, PANEL } from '../drop/theme'
 import Icon from '../ui/Icon'
+import RegistrationStatus from './RegistrationStatus'
+import { needsRegistration } from './registrationRules'
 
 /** How many themes show before "+N more". */
 const THEME_LIMIT = 3
@@ -21,12 +23,21 @@ function initialsOf(name) {
   return letters || 'H'
 }
 
+/** The card's main button text, by registration state. */
+function cardActionLabel(hackathon, registeredHere, fullHere) {
+  if (!needsRegistration(hackathon)) return 'View hackathon'
+  if (registeredHere || hackathon.is_registered === true) return 'Continue to hackathon'
+  if (hackathon.is_eligible === false) return 'View details'
+  if (fullHere || hackathon.registration_full === true) return 'View details'
+  return 'View & register'
+}
+
 /**
  * A released hackathon on the student dashboard: banner with status, name,
  * IST schedule, themes, and the way in. The whole card is one link to the
  * hackathon; the official site, when there is one, is a separate link.
  */
-export default function StudentHackathonCard({ hackathon }) {
+export default function StudentHackathonCard({ hackathon, onRegistrationFull }) {
   // Banners are time-limited signed URLs; a stale one must not leave a broken image.
   const [bannerBroken, setBannerBroken] = useState(false)
   const status = getHackathonStatus(hackathon)
@@ -34,6 +45,11 @@ export default function StudentHackathonCard({ hackathon }) {
   const extraThemes = Math.max(0, themes.length - THEME_LIMIT)
   const teamLabel = hackathon.featured_round?.team_mode_label || hackathon.team_mode_label
   const href = `/hackathons/${hackathon.id}`
+  // Registered from this card's Register button.
+  const [registeredHere, setRegisteredHere] = useState(false)
+  // Register refused because the hackathon filled up.
+  const [fullHere, setFullHere] = useState(false)
+  const actionLabel = cardActionLabel(hackathon, registeredHere, fullHere)
 
   return (
     <article
@@ -111,9 +127,20 @@ export default function StudentHackathonCard({ hackathon }) {
           </div>
         </div>
 
+        {/* Register / Registered / not eligible; nothing for old hackathons. */}
+        <RegistrationStatus
+          hackathon={hackathon}
+          variant="card"
+          onRegistered={() => setRegisteredHere(true)}
+          onFull={() => {
+            setFullHere(true)
+            onRegistrationFull?.()
+          }}
+        />
+
         <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
           <span className={`${BTN_VOLT} pointer-events-none min-h-9 px-3.5 text-[13px]`} aria-hidden="true">
-            View hackathon
+            {actionLabel}
             <Icon name="arrowRight" size={14} />
           </span>
           {hackathon.hackathon_url && (

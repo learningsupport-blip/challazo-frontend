@@ -48,7 +48,17 @@ const KNOWN_PENDING_ACTIONS = [
   'hackathon_closed',
 ]
 
-export default function ParticipationPanel({ hackathonId, roundIndex = 0, round, onState }) {
+/** Shown while the student has not registered for a hackathon that requires it. */
+const REGISTER_HINT ='Register to take part'
+
+export default function ParticipationPanel({
+  hackathonId,
+  roundIndex = 0,
+  round,
+  onState,
+  // Registration required and not done yet: enroll, team and submit are off.
+  locked = false,
+}) {
   // An unreleased round rejects /participation by design, so don't ask: the
   // request can only come back as an error the student can do nothing about.
   const awaitingRelease = isRoundAwaitingRelease(round)
@@ -235,6 +245,13 @@ export default function ParticipationPanel({ hackathonId, roundIndex = 0, round,
         </Alert>
       )}
 
+      {locked && (
+        <p className="flex items-center gap-1.5 text-sm font-medium text-ink" role="note">
+          <Icon name="info" size={15} />
+          {REGISTER_HINT}
+        </p>
+      )}
+
       {actionError && <Alert variant="danger">{actionError}</Alert>}
       {notice && <Alert variant="success">{notice}</Alert>}
 
@@ -246,6 +263,7 @@ export default function ParticipationPanel({ hackathonId, roundIndex = 0, round,
             type="button"
             variant="accent"
             loading={busy === 'solo'}
+            disabled={locked}
             onClick={() => run('solo', () => hackathonsApi.enrollSolo(hackathonId, roundIndex))}
           >
             Enroll &amp; Submit
@@ -265,6 +283,7 @@ export default function ParticipationPanel({ hackathonId, roundIndex = 0, round,
                 type="button"
                 variant="accent"
                 loading={busy === 'solo'}
+                disabled={locked}
                 onClick={() => run('solo', () => hackathonsApi.enrollSolo(hackathonId, roundIndex))}
               >
                 Submit alone
@@ -273,11 +292,17 @@ export default function ParticipationPanel({ hackathonId, roundIndex = 0, round,
             <Button
               type="button"
               variant={isOpen ? 'secondary' : 'accent'}
+              disabled={locked}
               onClick={() => setChoice('leader')}
             >
               I am Team Leader
             </Button>
-            <Button type="button" variant="secondary" onClick={() => setChoice('member')}>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={locked}
+              onClick={() => setChoice('member')}
+            >
               I am Team Member
             </Button>
           </div>
@@ -309,7 +334,7 @@ export default function ParticipationPanel({ hackathonId, roundIndex = 0, round,
               type="button"
               variant="accent"
               loading={busy === 'create'}
-              disabled={!teamName.trim()}
+              disabled={!teamName.trim() || locked}
               onClick={async () => {
                 const result = await run('create', () =>
                   hackathonsApi.createTeam(hackathonId, roundIndex, teamName),
@@ -351,7 +376,7 @@ export default function ParticipationPanel({ hackathonId, roundIndex = 0, round,
               type="button"
               variant="accent"
               loading={busy === 'join'}
-              disabled={joinCode.length !== 6}
+              disabled={joinCode.length !== 6 || locked}
               onClick={async () => {
                 const ok = await run(
                   'join',

@@ -2,6 +2,9 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { hackathonsApi } from '../../api/hackathons'
 import RoundParticipation from '../../components/hackathons/RoundParticipation'
+import RegistrationStatus from '../../components/hackathons/RegistrationStatus'
+import RegistrationsPanel from '../../components/hackathons/RegistrationsPanel'
+import { needsRegistration } from '../../components/hackathons/registrationRules'
 import LeaderboardPanel from '../../components/hackathons/LeaderboardPanel'
 import WinnerAnnouncementPanel from '../../components/hackathons/WinnerAnnouncementPanel'
 import { participationErrorMessage } from '../../components/hackathons/errorCodes'
@@ -115,6 +118,8 @@ export default function HackathonDetailPage() {
   const [deleteError, setDeleteError] = useState('')
   const [duplicating, setDuplicating] = useState(false)
   const [duplicateError, setDuplicateError] = useState('')
+  // null: follow the server's is_registered; true / false: changed on this page.
+  const [registeredHere, setRegisteredHere] = useState(null)
 
   /**
    * Copy this hackathon into a new draft and open it in the create wizard,
@@ -188,8 +193,12 @@ export default function HackathonDetailPage() {
     )
   }
 
+  // Until registered, team, enroll and submit actions stay off.
+  const showRegistration = isStudent && needsRegistration(hackathon)
+  const studentRegistered = (registeredHere ?? hackathon.is_registered) === true
+  const registrationLocked = showRegistration && !studentRegistered
   const status = getHackathonStatus(hackathon)
-  const duration = getHackathonDuration(hackathon.start_date, hackathon.end_date)
+  const duration =getHackathonDuration(hackathon.start_date, hackathon.end_date)
   const showEvaluatorGuidelines =
     (isAdmin || isEvaluator) && String(hackathon.evaluator_guidelines || '').trim()
   const missingEvaluatorGuidelines =
@@ -319,6 +328,17 @@ export default function HackathonDetailPage() {
               <Icon name="clock" size={17} />
               {duration ? `${duration} event days` : 'Schedule announced'}
             </span>
+            {hackathon.documents_url && (
+              <a
+                className="inline-flex items-center gap-2 underline-offset-4 hover:underline"
+                href={hackathon.documents_url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <Icon name="file" size={17} />
+                Documents
+              </a>
+            )}
           </div>
         </div>
       </section>
@@ -342,6 +362,20 @@ export default function HackathonDetailPage() {
       {/* Everything below the summary is an accordion, so the page opens as a
           short index of the hackathon and each part is expanded on demand. */}
       <div className="flex flex-col gap-4">
+        {/* Register / not eligible / full, until the student registers; then
+            only "Cancel registration", at the end of the page. Nothing for old
+            hackathons (registration_required false) or for staff. */}
+        {showRegistration && !studentRegistered && (
+          <section className={`${PANEL} p-4 sm:p-5`}>
+            <RegistrationStatus
+              hackathon={hackathon}
+              registeredOverride={registeredHere}
+              onRegistered={() => setRegisteredHere(true)}
+              onFull={() => reloadHackathon({ force: true })}
+            />
+          </section>
+        )}
+
         <Accordion
           icon="sparkles"
           title="Themes Released"
@@ -390,6 +424,7 @@ export default function HackathonDetailPage() {
                   hackathon={hackathon}
                   round={round}
                   roundIndex={index}
+                  locked={registrationLocked}
                 />
               ))}
             </div>
@@ -629,6 +664,24 @@ export default function HackathonDetailPage() {
           </Accordion>
         )}
 
+        {isAdmin && (
+          <Accordion
+            icon="users"
+            title="Registrations"
+            description="Students registered for this hackathon."
+            lazy
+          >
+            <RegistrationsPanel key={`registrations-${hackathonId}`} hackathonId={hackathonId} />
+          </Accordion>
+        )}
+
+        {showRegistration && studentRegistered && (
+          <RegistrationStatus
+            hackathon={hackathon}
+            registeredOverride={registeredHere}
+            onCancelled={() => setRegisteredHere(false)}
+          />
+        )}
       </div>
 
       {isAdmin && (

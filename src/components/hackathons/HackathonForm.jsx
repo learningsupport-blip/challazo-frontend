@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { evaluationRequirementsApi } from '../../api/evaluationRequirements'
+import { productsApi } from '../../api/products'
+import { batchesApi, universitiesApi } from '../../api/universities'
+import { useAdminPath } from '../../hooks/useAdminPath'
+import RegistrationEligibilityFields from './RegistrationEligibilityFields'
+import {
+  maxRegistrationsError,
+  registrationBlocker,
+  registrationFormFrom,
+  registrationPayload,
+} from './registrationRules'
 import { themesApi } from '../../api/themes'
 import { useAsync } from '../../hooks/useAsync'
 import Alert from '../ui/Alert'
@@ -10,7 +21,7 @@ import Input, { Select, Textarea } from '../ui/Input'
 import RichTextEditor from '../ui/RichTextEditor'
 import { isRichTextEmpty } from '../../lib/richText'
 import { hackathonsApi } from '../../api/hackathons'
-import { draftErrorStep, participationErrorMessage } from './errorCodes'
+import { draftErrorStep, participationErrorCode, participationErrorMessage } from './errorCodes'
 import {
   DRAFT_STEPS,
   draftStepFields,
@@ -108,6 +119,7 @@ const EMPTY_FORM = {
   start_time: DEFAULT_START_TIME,
   end_time: DEFAULT_END_TIME,
   hackathon_url: '',
+  documents_url: '',
   guidelines: '',
   evaluator_guidelines: '',
   working_demo_video_required: true,
@@ -122,6 +134,52 @@ const SCALAR_FIELDS = ['name', 'description', 'start_date', 'end_date', 'guideli
 const PATCH_SCALAR_FIELDS = [...SCALAR_FIELDS, 'evaluator_guidelines', 'start_time', 'end_time']
 const FORM_STEPS = DRAFT_STEPS
 const REVIEW_INDEX = FORM_STEPS.length - 1
+const ELIGIBILITY_INDEX = draftStepIndex('who_can_join')
+const NO_JOIN_OPTIONS = { products: [], campuses: [] }
+
+/**
+ * Options for "Who can join" before the hackathon exists (registration-settings
+ * needs a hackathon id): every product, and NIAT campuses with their batches.
+ * Custom roles without Product Management fall back to the public product list.
+ */
+async function loadJoinOptions() {
+  const products = await productsApi.adminList().catch(() => productsApi.list())
+  const universities = await universitiesApi.list()
+  const niat = (Array.isArray(universities) ? universities : []).filter(
+    (university) => (university.college_type || 'NIAT') === 'NIAT',
+  )
+  const campuses = await Promise.all(
+    niat.map(async (university) => {
+      const batches = await batchesApi.list(university.id).catch(() => [])
+      return {
+        id: university.id,
+        name: university.name,
+        location: university.location,
+        display_label: university.display_label,
+        batches: (Array.isArray(batches) ? batches : []).map((batch) => ({
+          id: batch.id,
+          name: batch.name,
+        })),
+      }
+    }),
+  )
+  return { products: Array.isArray(products) ? products : [], campuses }
+}
+
+/** The draft's "Who can join" values; a new draft starts open, with registration on. */
+function initialJoinForm(initialValue) {
+  return registrationFormFrom({
+    all_products: initialValue?.all_products,
+    product_ids: initialValue?.product_ids,
+    registration_required: initialValue?.registration_required,
+    eligible_university_ids: initialValue?.eligible_university_ids,
+    eligible_batch_ids: initialValue?.eligible_batch_ids,
+    max_registrations: initialValue?.max_registrations,
+  })
+}
+
+/** 422 codes about products, campuses or batches: the "Who can join" step's. */
+const JOIN_ERROR_CODES = ['CAMPUS_NOT_NIAT', 'UNKNOWN_BATCH', 'BATCH_NOT_IN_CAMPUSES', 'INVALID_PRODUCTS']
 const BASICS_FIELDS = [
   'name',
   'description',
@@ -130,6 +188,7 @@ const BASICS_FIELDS = [
   'end_date',
   'end_time',
   'hackathon_url',
+  'documents_url',
 ]
 const GUIDELINE_FIELDS = ['guidelines', 'evaluator_guidelines']
 /** Fields written in the rich-text editor: blank means no words, and the
@@ -184,6 +243,7 @@ function createInitialForm(initialValue) {
     start_time: normalizeTime(initialValue.start_time, DEFAULT_START_TIME),
     end_time: normalizeTime(initialValue.end_time, DEFAULT_END_TIME),
     hackathon_url: initialValue.hackathon_url || '',
+    documents_url: initialValue.documents_url || '',
     guidelines: initialValue.guidelines || '',
     evaluator_guidelines: initialValue.evaluator_guidelines || '',
     working_demo_video_required: initialValue.working_demo_video_required !== false,
@@ -241,7 +301,11 @@ function clampTimelineDates(timeline, hackathonStart, hackathonEnd) {
   return timeline.map((round) => normalizeRoundDates(round, hackathonStart, hackathonEnd))
 }
 
-function validate(form, banner, { editing = false, initialForm = null } = {}) {
+function validate(
+  form,
+  banner,
+  { editing = false, initialForm = null, join = null, joinOptions = NO_JOIN_OPTIONS } = {},
+) {
   const errors = {}
   SCALAR_FIELDS.forEach((field) => {
     const blank = RICH_TEXT_FIELDS.includes(field)
@@ -265,12 +329,13 @@ function validate(form, banner, { editing = false, initialForm = null } = {}) {
     // Same day: the end may be the same minute, never earlier.
     errors.end_time = 'End time must be at or after the start time'
   }
-  if (form.hackathon_url.trim()) {
+  for (const field of ['hackathon_url', 'documents_url']) {
+    if (!form[field].trim()) continue
     try {
-      const url = new URL(form.hackathon_url.trim())
+      const url = new URL(form[field].trim())
       if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Unsupported URL')
     } catch {
-      errors.hackathon_url = 'Enter a complete URL beginning with http:// or https://'
+      errors[field] = 'Enter a complete URL beginning with http:// or https://'
     }
   }
 
@@ -329,6 +394,14 @@ function validate(form, banner, { editing = false, initialForm = null } = {}) {
   if (banner && !IMAGE_TYPES.includes(banner.type)) {
     errors.banner = 'Choose a JPEG, PNG, WebP, or GIF image'
   }
+  // "Who can join" is edited in the wizard only when creating.
+  if (!editing && join) {
+    const blocker = registrationBlocker(join, joinOptions.products, joinOptions.campuses)
+    if (blocker) errors.eligibility = blocker
+    // Shown on the field itself; listed here so the step cannot be passed.
+    const maxError = maxRegistrationsError(join)
+    if (maxError) errors.max_registrations = maxError
+  }
   return errors
 }
 
@@ -377,6 +450,7 @@ function cleanForm(form) {
     name: form.name.trim(),
     description: form.description.trim(),
     hackathon_url: form.hackathon_url.trim(),
+    documents_url: form.documents_url.trim(),
     start_time: timeOf(form, 'start'),
     end_time: timeOf(form, 'end'),
     guidelines: form.guidelines.trim(),
@@ -416,6 +490,7 @@ function errorBelongsToStep(key, step) {
   if (step === 3) return key.startsWith('timeline.')
   if (step === 4) return key.startsWith('prizes.')
   if (step === 5) return key === 'banner'
+  if (step === ELIGIBILITY_INDEX) return key === 'eligibility' || key === 'max_registrations'
   return true
 }
 
@@ -466,8 +541,19 @@ export default function HackathonForm({
   'use no memo'
   const draftMode = Boolean(draftId)
   const editing = !!initialValue && !draftMode
+  const toAdminPath = useAdminPath()
   const initialForm = useMemo(() => createInitialForm(initialValue), [initialValue])
-  const validationOptions = useMemo(() => ({ editing, initialForm }), [editing, initialForm])
+  const [joinForm, setJoinForm] = useState(() => initialJoinForm(initialValue))
+  const {
+    data: joinOptionsData,
+    loading: joinOptionsLoading,
+    error: joinOptionsError,
+  } = useAsync(() => loadJoinOptions(), { enabled: !editing })
+  const joinOptions = joinOptionsData || NO_JOIN_OPTIONS
+  const validationOptions = useMemo(
+    () => ({ editing, initialForm, join: joinForm, joinOptions }),
+    [editing, initialForm, joinForm, joinOptions],
+  )
   const missingEvaluatorGuidelines = editing && guidelineBlank(initialForm.evaluator_guidelines)
   const [form, setForm] = useState(initialForm)
   const [banner, setBanner] = useState(null)
@@ -706,13 +792,19 @@ export default function HackathonForm({
     }
 
     const stepKey = FORM_STEPS[current].key
+    // The API refuses a limit below 1; the field already says why.
+    if (stepKey === 'who_can_join' && maxRegistrationsError(joinForm)) return
     const nextCompleted = withStepCompleted(completedSteps, stepKey)
     setSavingStep(true)
     setStepError('')
     try {
+      // "Who can join" keeps its own form state; it is saved like any step.
       await onSaveStep?.({
         stepKey,
-        patch: draftPatch(stepKey, form),
+        patch:
+          stepKey === 'who_can_join'
+            ? registrationPayload(joinForm, joinOptions.products, joinOptions.campuses)
+            : draftPatch(stepKey, form),
         currentStep: FORM_STEPS[nextIndex].key,
         completedSteps: nextCompleted,
         banner,
@@ -720,7 +812,7 @@ export default function HackathonForm({
       setCompletedSteps(nextCompleted)
       moveToStep(nextIndex)
     } catch (err) {
-      setStepError(err.message || 'Could not save this section. Try again.')
+      setStepError(participationErrorMessage(err, 'Could not save this section. Try again.'))
       setErrors((current) => ({ ...current, ...roundTeamSizeErrors(err) }))
     } finally {
       setSavingStep(false)
@@ -748,9 +840,12 @@ export default function HackathonForm({
     try {
       await onPublish?.()
     } catch (err) {
-      const blamed = draftErrorStep(err)
+      // A campus or batch may have changed since the step was saved.
+      const blamed =
+        draftErrorStep(err) ||
+        (JOIN_ERROR_CODES.includes(participationErrorCode(err)) ? 'who_can_join' : '')
       if (blamed) moveToStep(draftStepIndex(blamed))
-      setStepError(err.message || 'The draft could not be published.')
+      setStepError(participationErrorMessage(err, 'The draft could not be published.'))
       setErrors((current) => ({ ...current, ...roundTeamSizeErrors(err) }))
     } finally {
       setSavingStep(false)
@@ -782,6 +877,7 @@ export default function HackathonForm({
       onSubmit({
         ...cleaned,
         hackathon_url: cleaned.hackathon_url || undefined,
+        documents_url: cleaned.documents_url || undefined,
         timeline: cleaned.timeline.length ? cleaned.timeline : undefined,
         banner: banner || undefined,
       })
@@ -800,6 +896,9 @@ export default function HackathonForm({
     }
     if (cleaned.hackathon_url !== initialForm.hackathon_url.trim()) {
       changes.hackathon_url = cleaned.hackathon_url
+    }
+    if (cleaned.documents_url !== initialForm.documents_url.trim()) {
+      changes.documents_url = cleaned.documents_url
     }
     const normalizedInitialTimeline = initialForm.timeline.map((round) => ({
       title: round.title.trim(),
@@ -933,6 +1032,16 @@ export default function HackathonForm({
             value={form.hackathon_url}
             onChange={update('hackathon_url')}
             error={errors.hackathon_url}
+          />
+          <Input
+            label="Documents link"
+            type="url"
+            maxLength={2000}
+            hint="Optional · Google Docs or Drive link"
+            placeholder="https://docs.google.com/..."
+            value={form.documents_url}
+            onChange={update('documents_url')}
+            error={errors.documents_url}
           />
         </CardBody>
       </Card>
@@ -1364,10 +1473,53 @@ export default function HackathonForm({
         </CardBody>
       </Card>
 
-      <Card className={`hackathon-form-card ${step !== REVIEW_INDEX ? 'wizard-step-hidden' : ''}`}>
+      <Card className={`hackathon-form-card ${step !== ELIGIBILITY_INDEX ? 'wizard-step-hidden' : ''}`}>
         <CardHeader>
           <div className="hackathon-form-heading">
             <span className="hackathon-form-heading__number">07</span>
+            <div><h3>Who can join</h3><p>Choose the products, and who can register.</p></div>
+          </div>
+          <span className="hackathon-form-heading__icon"><Icon name="users" size={20} /></span>
+        </CardHeader>
+        <CardBody className="stack-md">
+          {editing ? (
+            <Alert variant="info">
+              Change products and registration in{' '}
+              <Link
+                to={toAdminPath(`/admin/hackathons/${initialValue.id}/settings`)}
+                className="font-medium underline"
+              >
+                Settings → Registration
+              </Link>
+              .
+            </Alert>
+          ) : joinOptionsLoading && !joinOptionsData ? (
+            <p className="text-sm text-muted">Loading products and campuses…</p>
+          ) : joinOptionsError ? (
+            <Alert variant="danger">
+              Products and campuses could not be loaded: {joinOptionsError.message}
+            </Alert>
+          ) : (
+            <RegistrationEligibilityFields
+              form={joinForm}
+              onChange={(next) => {
+                setJoinForm(next)
+                setErrors((current) => ({ ...current, eligibility: undefined, form: undefined }))
+              }}
+              products={joinOptions.products}
+              campuses={joinOptions.campuses}
+            />
+          )}
+          {errors.eligibility && (
+            <span className="field__error" role="alert">{errors.eligibility}</span>
+          )}
+        </CardBody>
+      </Card>
+
+      <Card className={`hackathon-form-card ${step !== REVIEW_INDEX ? 'wizard-step-hidden' : ''}`}>
+        <CardHeader>
+          <div className="hackathon-form-heading">
+            <span className="hackathon-form-heading__number">08</span>
             <div><h3>Review and publish</h3><p>Check every section, then publish the hackathon.</p></div>
           </div>
           <span className="hackathon-form-heading__icon"><Icon name="checkCircle" size={20} /></span>

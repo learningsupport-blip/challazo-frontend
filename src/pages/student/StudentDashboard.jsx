@@ -22,7 +22,7 @@ export default function StudentDashboard() {
     (opts) => evaluationApi.listSubmissions(opts),
     { key: queryKeys.submissionsMine, staleTime: 30_000 },
   )
-  const { data: hackathons } = useAsync(
+  const { data: hackathons, reload: reloadHackathons } = useAsync(
     (opts) => hackathonsApi.list(opts),
     { key: queryKeys.hackathons, staleTime: 60_000 },
   )
@@ -99,7 +99,11 @@ export default function StudentDashboard() {
           </div>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {hackathons.map((hackathon) => (
-              <StudentHackathonCard key={hackathon.id} hackathon={hackathon} />
+              <StudentHackathonCard
+                key={hackathon.id}
+                hackathon={hackathon}
+                onRegistrationFull={() => reloadHackathons({ force: true })}
+              />
             ))}
           </div>
         </section>

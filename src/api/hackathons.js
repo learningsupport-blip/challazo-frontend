@@ -1,4 +1,4 @@
-import { api, request } from './client'
+import { api, download, request } from './client'
 
 const JSON_FIELDS = new Set(['prizes', 'timeline', 'theme_ids'])
 
@@ -38,6 +38,20 @@ function reportPublishingPath(hackathonId) {
 /** Admin-only Video Analysis prompt overrides for one hackathon. */
 function promptsPath(hackathonId) {
   return `/hackathons/${encodeURIComponent(hackathonId)}/video-analysis-prompts`
+}
+
+function registrationPath(hackathonId, tail) {
+  return `/hackathons/${encodeURIComponent(hackathonId)}/${tail}`
+}
+
+/** `?page=…&university_id=…`, skipping empty values. */
+function registrationQuery(filters) {
+  const params = new URLSearchParams()
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') params.set(key, String(value))
+  })
+  const query = params.toString()
+  return query ? `?${query}` : ''
 }
 
 export const hackathonsApi = {
@@ -246,6 +260,51 @@ export const hackathonsApi = {
    */
   updateVisibility: (hackathonId, payload, options) =>
     api.put(`/hackathons/${encodeURIComponent(hackathonId)}/visibility`, payload, options),
+
+  /* --------------------------- Registration ------------------------------ */
+  // registration_required, eligible campuses and batches, and products. The
+  // GET also returns the form options: every product, and NIAT campuses with
+  // their batches. PUT 422: CAMPUS_NOT_NIAT, UNKNOWN_BATCH,
+  // BATCH_NOT_IN_CAMPUSES, INVALID_PRODUCTS.
+
+  registrationSettings: (hackathonId, options) =>
+    api.get(registrationPath(hackathonId, 'registration-settings'), options),
+
+  /** Body: `{ registration_required, eligible_university_ids, eligible_batch_ids, all_products?, product_ids? }`. */
+  updateRegistrationSettings: (hackathonId, payload, options) =>
+    api.put(registrationPath(hackathonId, 'registration-settings'), payload, options),
+
+  /** Student registers. Calling again returns the same registration. 403 NOT_ELIGIBLE with `reason`. */
+  register: (hackathonId, options) =>
+    api.post(registrationPath(hackathonId, 'register'), undefined, options),
+
+  /** Student cancels their registration. 404 NOT_REGISTERED, 409 REGISTRATION_IN_USE. */
+  cancelRegistration: (hackathonId, options) =>
+    api.delete(registrationPath(hackathonId, 'register'), options),
+
+  /** Admin: `{ items, total, page, page_size }`, newest first. */
+  registrations: (hackathonId, filters = {}, options) =>
+    api.get(
+      `${registrationPath(hackathonId, 'registrations')}${registrationQuery(filters)}`,
+      options,
+    ),
+
+  /** Admin removes one student's registration. 404 NOT_REGISTERED, 409 REGISTRATION_IN_USE. */
+  removeRegistration: (hackathonId, userId, options) =>
+    api.delete(
+      registrationPath(hackathonId, `registrations/${encodeURIComponent(userId)}`),
+      options,
+    ),
+
+  /** Admin: the same rows as CSV, with the same campus and batch filters. */
+  exportRegistrations: (hackathonId, filters = {}) =>
+    download(
+      `${registrationPath(hackathonId, 'registrations/export')}${registrationQuery({
+        university_id: filters.university_id,
+        batch_id: filters.batch_id,
+      })}`,
+      { fallbackName: 'registrations.csv' },
+    ),
 
   /* ----------------------- Report publishing (admin) ---------------------- */
   // Approval and publishing are separate: approving records the decision,

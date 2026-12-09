@@ -49,6 +49,13 @@ export const DRAFT_STEPS = [
     blurb: 'Add a high-quality visual for cards and the event header.',
   },
   {
+    key: 'who_can_join',
+    label: 'Who can join',
+    icon: 'users',
+    title: 'Who can join',
+    blurb: 'Products, registration, and the NIAT campuses and batches that can register.',
+  },
+  {
     key: 'review',
     label: 'Review',
     icon: 'checkCircle',
@@ -77,13 +84,20 @@ export const REVIEW_STEP = 'review'
  * on different sections cannot clobber each other's work.
  */
 const FIELDS_BY_STEP = {
-  basics: ['name', 'description', 'start_date', 'start_time', 'end_date', 'end_time', 'hackathon_url'],
+  basics: ['name', 'description', 'start_date', 'start_time', 'end_date', 'end_time', 'hackathon_url', 'documents_url'],
   guidelines: ['guidelines', 'evaluator_guidelines'],
   themes: ['theme_ids'],
   timeline: ['timeline'],
   prizes: ['prizes'],
   // Banner is uploaded separately as multipart; review saves nothing new.
   banner: [],
+  who_can_join: [
+    'all_products',
+    'product_ids',
+    'registration_required',
+    'eligible_university_ids',
+    'eligible_batch_ids',
+  ],
   review: [],
 }
 
