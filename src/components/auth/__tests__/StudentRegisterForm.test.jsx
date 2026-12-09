@@ -143,22 +143,15 @@ describe('StudentRegisterForm: email verification', () => {
     expect(screen.getByText(/Resend in \d+s/)).toBeInTheDocument()
   })
 
-  it('verifies with the right code and locks the email; Change unlocks it and clears the check', async () => {
+  it('verifies with the right code, locks the email and shows only Verified', async () => {
     const user = renderForm()
     await verifyEmail(user)
 
     expect(authApi.verifyEmailOtp).toHaveBeenCalledWith({ session_id: 'sess-1', code: '123456' })
     expect(emailInput()).toBeDisabled()
-
-    await user.click(screen.getByRole('button', { name: 'Change email' }))
-    expect(screen.queryByText('Verified')).not.toBeInTheDocument()
-    expect(emailInput()).toBeEnabled()
-    expect(verifyButton()).toBeEnabled()
-
-    // A new session, so even the same address needs a fresh code.
-    await user.click(verifyButton())
-    expect(authApi.registerStart).toHaveBeenLastCalledWith({ email: 'asha@example.com' })
-    expect(await screen.findByRole('group', { name: 'Email code' })).toBeInTheDocument()
+    expect(screen.getByText('Verified')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Change email' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Verify' })).not.toBeInTheDocument()
   })
 
   it('shows a wrong code error under the email', async () => {
