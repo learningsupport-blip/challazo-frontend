@@ -22,7 +22,8 @@ import {
 } from '../../components/drop/theme'
 import Alert from '../../components/ui/Alert'
 import DraftsInbox from '../../components/hackathons/DraftsInbox'
-import RegistrationStatus from '../../components/hackathons/RegistrationStatus'
+import HackathonCardActions from '../../components/hackathons/HackathonCardActions'
+import { needsRegistration } from '../../components/hackathons/registrationRules'
 import EmptyState from '../../components/ui/EmptyState'
 import Icon from '../../components/ui/Icon'
 import { LoadingBlock } from '../../components/ui/Spinner'
@@ -378,13 +379,6 @@ export default function HackathonsPage() {
 
                   <ThemeChips themes={hackathon.themes} />
 
-                  {/* Students only: Register / Registered / not eligible. */}
-                  <RegistrationStatus
-                    hackathon={hackathon}
-                    variant="card"
-                    onFull={() => reload({ force: true })}
-                  />
-
                   <div className="mt-auto flex items-center justify-between gap-3 border-t border-hairline pt-4">
                     <div className="min-w-0">
                       <div className="text-[11px] tracking-[0.06em] text-muted uppercase">Top prize</div>
@@ -392,14 +386,24 @@ export default function HackathonsPage() {
                         {hackathon.prizes?.winner || 'To be announced'}
                       </div>
                     </div>
-                    <Link
-                      to={`/hackathons/${hackathon.id}`}
-                      className="inline-flex items-center gap-1.5 text-[14px] font-medium text-ink transition-colors hover:text-volt-ink"
-                    >
-                      Explore
-                      <Icon name="arrowRight" size={15} />
-                    </Link>
+                    {/* Students who register get the buttons below instead. */}
+                    {!needsRegistration(hackathon) && (
+                      <Link
+                        to={`/hackathons/${hackathon.id}`}
+                        className="inline-flex items-center gap-1.5 text-[14px] font-medium text-ink transition-colors hover:text-volt-ink"
+                      >
+                        Explore
+                        <Icon name="arrowRight" size={15} />
+                      </Link>
+                    )}
                   </div>
+
+                  {/* Students only: the same actions as on the dashboard card. */}
+                  {needsRegistration(hackathon) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <HackathonCardActions hackathon={hackathon} to={`/hackathons/${hackathon.id}`} />
+                    </div>
+                  )}
                 </div>
               </article>
             )

@@ -44,8 +44,10 @@ function renderPage(state) {
 describe('Submission page: the hackathon', () => {
   it('shows the hackathon the student came from as text, with no dropdown', async () => {
     renderPage({ hackathonId: 'h2', roundIndex: 0 })
-    const label = await screen.findByText('Hackathon', { selector: '.label' })
-    expect(label.closest('.field')).toHaveTextContent('Winter Data Jam')
+    const block = await screen.findByTestId('submission-hackathon')
+    expect(block).toHaveTextContent('Hackathon')
+    expect(block).toHaveTextContent('Winter Data Jam')
+    expect(screen.queryByText(/admin review queue/)).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: /Hackathon/ })).not.toBeInTheDocument()
     expect(screen.queryByText('Spring Build Sprint')).not.toBeInTheDocument()
     // The rest of the page works on that hackathon.

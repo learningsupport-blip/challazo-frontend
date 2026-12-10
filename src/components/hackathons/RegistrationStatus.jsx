@@ -19,6 +19,9 @@ const REGISTRATIONS_FULL_TEXT = 'Registrations are full'
 const CANCEL_BUTTON =
   'border-missing text-missing hover:border-missing hover:bg-missing hover:text-white focus-visible:outline-missing'
 const REGISTERED_BADGE = `${BADGE} inline-flex items-center gap-1 border-emerald-600/30 bg-emerald-600/10 text-emerald-600`
+// Card note for not eligible / full: tinted with the theme's warning colours (as "Closing soon").
+const CARD_NOTE =
+  'flex gap-2 rounded-drop border border-[color-mix(in_srgb,var(--color-warn)_38%,transparent)] bg-warning-soft px-3 py-2.5 text-[12.5px]'
 
 /**
  * Register / ✓ Registered / not eligible, for one hackathon.
@@ -173,8 +176,8 @@ export default function RegistrationStatus({
   if (notEligible) {
     if (isCard) {
       return (
-        <div className="flex items-start gap-1.5 text-[12.5px] text-muted" role="status">
-          <Icon name="alert" size={14} className="mt-[2px] shrink-0" />
+        <div className={`${CARD_NOTE} items-start text-muted`} role="status">
+          <Icon name="alert" size={15} className="mt-[1px] shrink-0 text-warn" />
           <span>
             <strong className="block font-medium text-ink">{NOT_ELIGIBLE_TITLE}</strong>
             {reason}
@@ -192,8 +195,8 @@ export default function RegistrationStatus({
   if (isFull) {
     if (isCard) {
       return (
-        <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink" role="status">
-          <Icon name="alert" size={14} className="shrink-0 text-muted" />
+        <div className={`${CARD_NOTE} items-center font-medium text-ink`} role="status">
+          <Icon name="alert" size={15} className="shrink-0 text-warn" />
           {REGISTRATIONS_FULL_TEXT}
         </div>
       )
