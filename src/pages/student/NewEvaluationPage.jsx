@@ -666,12 +666,19 @@ export default function NewEvaluationPage() {
               </Alert>
             ) : (
               <>
-                <div className="field">
-                  <span className="label">Hackathon</span>
-                  <p className="text-[15px] font-semibold text-ink">{activeHackathon.name}</p>
-                  <span className="field__hint">
-                    Your submission will appear in this hackathon’s admin review queue.
+                {/* The hackathon this submission is for (set by the round's Submit button). */}
+                <div className="flex items-center gap-3" data-testid="submission-hackathon">
+                  <span className="grid size-11 shrink-0 place-items-center rounded-drop border border-volt-edge bg-volt-tint text-volt-ink">
+                    <Icon name="trophy" size={20} />
                   </span>
+                  <div className="min-w-0">
+                    <span className="text-[12px] font-semibold tracking-[0.08em] text-muted uppercase">
+                      Hackathon
+                    </span>
+                    <p className="mt-0.5 text-[18px] leading-snug font-semibold tracking-[-0.01em] break-words text-ink">
+                      {activeHackathon.name}
+                    </p>
+                  </div>
                 </div>
 
                 {/* Enrollment gate. onReady fires only when the backend says
