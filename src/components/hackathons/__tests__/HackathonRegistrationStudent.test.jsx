@@ -334,6 +334,12 @@ describe('Detail page: registration', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'I am Team Leader' })).toBeDisabled())
   })
 
+  it('shows Cancel registration in the warning style', async () => {
+    renderDetail(REGISTERED)
+    const cancel = await screen.findByRole('button', { name: 'Cancel registration' })
+    expect(cancel).toHaveClass('text-missing', 'border-missing', 'hover:bg-missing', 'hover:text-white')
+  })
+
   it('does nothing when the student picks No', async () => {
     const user = renderDetail(REGISTERED)
     await user.click(await screen.findByRole('button', { name: 'Cancel registration' }))
