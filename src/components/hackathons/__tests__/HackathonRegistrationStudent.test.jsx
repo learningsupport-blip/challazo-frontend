@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import StudentHackathonCard from '../StudentHackathonCard'
 import ParticipationPanel from '../ParticipationPanel'
 import HackathonDetailPage from '../../../pages/admin/HackathonDetailPage'
+import HackathonsPage from '../../../pages/admin/HackathonsPage'
 import { hackathonsApi } from '../../../api/hackathons'
 import { clearQueryCache } from '../../../lib/queryCache'
 
@@ -13,6 +14,8 @@ vi.mock('../../../api/client', () => ({ api: {}, request: vi.fn(), download: vi.
 vi.mock('../../../api/hackathons', () => ({
   hackathonsApi: {
     get: vi.fn(),
+    list: vi.fn(),
+    listDrafts: vi.fn(),
     register: vi.fn(),
     cancelRegistration: vi.fn(),
     participation: vi.fn(),
@@ -80,51 +83,60 @@ function cardAction() {
 }
 
 function renderCard(fields) {
-  const user = userEvent.setup()
   render(
     <MemoryRouter>
       <StudentHackathonCard hackathon={{ ...BASE, ...fields }} />
     </MemoryRouter>,
   )
-  return user
 }
 
 describe('Student card: registration', () => {
-  it('shows Register when eligible and not registered, and switches to Registered', async () => {
-    const user = renderCard(REGISTER_OPEN)
-    await user.click(screen.getByRole('button', { name: 'Register' }))
-    expect(hackathonsApi.register).toHaveBeenCalledWith('h1')
-    expect(await screen.findByText('Registered')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Register' })).not.toBeInTheDocument()
+  it('shows View & register when eligible and not registered, with no button that registers', () => {
+    renderCard(REGISTER_OPEN)
+    expect(cardAction()).toHaveTextContent('View & register')
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    expect(screen.queryByText('Registered')).not.toBeInTheDocument()
+  })
+
+  it('does not register when View & register is clicked; it opens the hackathon', async () => {
+    renderCard(REGISTER_OPEN)
+    const user = userEvent.setup()
+    await user.click(screen.getByText('View & register'))
+    expect(hackathonsApi.register).not.toHaveBeenCalled()
+    expect(screen.getByRole('link', { name: 'Spring Build' })).toHaveAttribute('href', '/hackathons/h1')
   })
 
   it('shows the Registered badge', () => {
     renderCard(REGISTERED)
     expect(screen.getByText('Registered')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Register' })).not.toBeInTheDocument()
+    expect(screen.queryByText('View & register')).not.toBeInTheDocument()
+  })
+
+  it('shows Registered the same size as Continue to hackathon', () => {
+    renderCard(REGISTERED)
+    expect(screen.getByRole('status')).toHaveTextContent('Registered')
+    expect(screen.getByRole('status')).toHaveClass('min-h-9', 'px-2!', 'text-[13px]', 'border-volt-edge')
+    expect(cardAction()).toHaveTextContent('Continue to hackathon')
+    expect(cardAction()).toHaveClass('min-h-9', 'px-2!', 'text-[13px]', 'bg-volt')
   })
 
   it.each([
     ['PRODUCT_NOT_ELIGIBLE', "This hackathon isn't open to your program"],
     ['CAMPUS_NOT_ELIGIBLE', 'This hackathon is only for selected campuses'],
     ['BATCH_NOT_ELIGIBLE', 'This hackathon is only for selected batches'],
-  ])('explains %s without a Register button', (reason, text) => {
+  ])('explains %s without View & register', (reason, text) => {
     renderCard(notEligible(reason))
     expect(screen.getByText("You're not eligible for this hackathon")).toBeInTheDocument()
     expect(screen.getByText(text)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Register' })).not.toBeInTheDocument()
-  })
-
-  it('shows not eligible when the register call is refused', async () => {
-    hackathonsApi.register.mockRejectedValue(apiError('NOT_ELIGIBLE', { reason: 'BATCH_NOT_ELIGIBLE' }))
-    const user = renderCard(REGISTER_OPEN)
-    await user.click(screen.getByRole('button', { name: 'Register' }))
-    expect(await screen.findByText('This hackathon is only for selected batches')).toBeInTheDocument()
+    expect(screen.queryByText('View & register')).not.toBeInTheDocument()
+    // A tinted warning box, and View details across the card.
+    expect(screen.getByRole('status')).toHaveClass('bg-warning-soft')
+    expect(cardAction()).toHaveClass('grow')
   })
 
   it('shows nothing new for an old hackathon', () => {
     renderCard(OLD)
-    expect(screen.queryByRole('button', { name: 'Register' })).not.toBeInTheDocument()
+    expect(screen.queryByText('View & register')).not.toBeInTheDocument()
     expect(screen.queryByText('Registered')).not.toBeInTheDocument()
     expect(screen.queryByText(/not eligible/)).not.toBeInTheDocument()
   })
@@ -135,53 +147,28 @@ describe('Student card: registration', () => {
   })
 })
 
-/** The card's main button text, or null when it has none. */
-function cardActionOrNull() {
-  return screen.queryByText(/^(View & register|Continue to hackathon|View details|View hackathon)$/)
-}
-
 describe('Student card: one main action', () => {
-  it('shows only Register before registration', () => {
-    renderCard(REGISTER_OPEN)
-    expect(screen.getAllByRole('button')).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'Register' })).toBeInTheDocument()
-    expect(cardActionOrNull()).not.toBeInTheDocument()
-    expect(screen.queryByText('View & register')).not.toBeInTheDocument()
-  })
-
-  it('swaps Register for ✓ Registered and one open button after registering', async () => {
-    const user = renderCard(REGISTER_OPEN)
-    await user.click(screen.getByRole('button', { name: 'Register' }))
-    expect(await screen.findByText('Registered')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Register' })).not.toBeInTheDocument()
-    expect(screen.getAllByText(/^(Continue to hackathon|View details|View hackathon)$/)).toHaveLength(1)
-    expect(cardAction()).toHaveTextContent('Continue to hackathon')
-  })
-
-  it('shows View details, not Register, after a NOT_ELIGIBLE refusal', async () => {
-    hackathonsApi.register.mockRejectedValue(apiError('NOT_ELIGIBLE', { reason: 'BATCH_NOT_ELIGIBLE' }))
-    const user = renderCard(REGISTER_OPEN)
-    await user.click(screen.getByRole('button', { name: 'Register' }))
-    expect(await screen.findByText('This hackathon is only for selected batches')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Register' })).not.toBeInTheDocument()
-    expect(cardAction()).toHaveTextContent('View details')
+  it.each([
+    ['not registered', REGISTER_OPEN],
+    ['registered', REGISTERED],
+    ['not eligible', notEligible('CAMPUS_NOT_ELIGIBLE')],
+    ['an old hackathon', OLD],
+  ])('shows exactly one main action, sized the same, when %s', (_, fields) => {
+    renderCard(fields)
+    expect(screen.getAllByText(/^(View & register|Continue to hackathon|View details|View hackathon)$/)).toHaveLength(1)
+    expect(cardAction()).toHaveClass('bg-volt', 'min-h-9', 'px-3.5', 'text-[13px]')
   })
 })
 
 describe('Student card: main button text', () => {
   it.each([
+    ['not registered', REGISTER_OPEN, 'View & register'],
     ['registered', REGISTERED, 'Continue to hackathon'],
     ['not eligible', notEligible('CAMPUS_NOT_ELIGIBLE'), 'View details'],
     ['an old hackathon', OLD, 'View hackathon'],
   ])('reads right when %s', (_, fields, label) => {
     renderCard(fields)
     expect(cardAction()).toHaveTextContent(label)
-  })
-
-  it('changes to Continue to hackathon after registering from the card', async () => {
-    const user = renderCard(REGISTER_OPEN)
-    await user.click(screen.getByRole('button', { name: 'Register' }))
-    await waitFor(() => expect(cardAction()).toHaveTextContent('Continue to hackathon'))
   })
 
   it('keeps the same link to the hackathon', () => {
@@ -193,10 +180,10 @@ describe('Student card: main button text', () => {
 describe('Student card: registration limit', () => {
   const FULL = { ...REGISTER_OPEN, registration_full: true, spots_left: 0 }
 
-  it('shows Registrations are full instead of Register', () => {
+  it('shows Registrations are full instead of View & register', () => {
     renderCard(FULL)
     expect(screen.getByText('Registrations are full')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Register' })).not.toBeInTheDocument()
+    expect(screen.queryByText('View & register')).not.toBeInTheDocument()
     expect(cardAction()).toHaveTextContent('View details')
   })
 
@@ -210,9 +197,9 @@ describe('Student card: registration limit', () => {
   it.each([
     [5, '5 spots left'],
     [1, '1 spot left'],
-  ])('shows %i spots left next to Register', (spots, text) => {
+  ])('shows %i spots left next to View & register', (spots, text) => {
     renderCard({ ...REGISTER_OPEN, registration_full: false, spots_left: spots })
-    expect(screen.getByRole('button', { name: 'Register' })).toBeInTheDocument()
+    expect(cardAction()).toHaveTextContent('View & register')
     expect(screen.getByText(text)).toBeInTheDocument()
   })
 
@@ -220,14 +207,48 @@ describe('Student card: registration limit', () => {
     renderCard({ ...REGISTER_OPEN, registration_full: false, spots_left: null })
     expect(screen.queryByText(/spots? left/)).not.toBeInTheDocument()
   })
+})
 
-  it('turns full when the API says REGISTRATIONS_FULL', async () => {
-    hackathonsApi.register.mockRejectedValue(apiError('REGISTRATIONS_FULL'))
-    const user = renderCard({ ...REGISTER_OPEN, registration_full: false, spots_left: 1 })
-    await user.click(screen.getByRole('button', { name: 'Register' }))
-    expect(await screen.findByText('Registrations are full')).toBeInTheDocument()
+describe('Hackathon list: same actions as the dashboard card', () => {
+  async function renderList(fields) {
+    hackathonsApi.list.mockResolvedValue([{ ...BASE, timeline: [TEAM_ROUND], ...fields }])
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter>
+        <HackathonsPage />
+      </MemoryRouter>,
+    )
+    await screen.findByText('Spring Build')
+    return user
+  }
+
+  it('shows View & register as a link to the hackathon, and never registers', async () => {
+    const user = await renderList(REGISTER_OPEN)
+    const link = screen.getByRole('link', { name: 'View & register' })
+    expect(link).toHaveAttribute('href', '/hackathons/h1')
     expect(screen.queryByRole('button', { name: 'Register' })).not.toBeInTheDocument()
-    expect(cardAction()).toHaveTextContent('View details')
+    expect(screen.queryByRole('link', { name: 'Explore' })).not.toBeInTheDocument()
+    await user.click(link)
+    expect(hackathonsApi.register).not.toHaveBeenCalled()
+  })
+
+  it('shows ✓ Registered and Continue to hackathon once registered', async () => {
+    await renderList(REGISTERED)
+    expect(screen.getByRole('status')).toHaveTextContent('Registered')
+    expect(screen.getByRole('link', { name: 'Continue to hackathon' })).toHaveAttribute('href', '/hackathons/h1')
+  })
+
+  it('shows the not eligible note and View details', async () => {
+    await renderList(notEligible('CAMPUS_NOT_ELIGIBLE'))
+    expect(screen.getByRole('status')).toHaveClass('bg-warning-soft')
+    expect(screen.getByText('This hackathon is only for selected campuses')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'View details' })).toHaveAttribute('href', '/hackathons/h1')
+  })
+
+  it('keeps Explore for an old hackathon', async () => {
+    await renderList(OLD)
+    expect(screen.getByRole('link', { name: 'Explore' })).toHaveAttribute('href', '/hackathons/h1')
+    expect(screen.queryByRole('link', { name: 'View & register' })).not.toBeInTheDocument()
   })
 })
 

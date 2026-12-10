@@ -2,15 +2,14 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getHackathonStatus } from '../../utils/hackathons'
 import { formatScheduleRange } from '../../utils/schedule'
-import { BADGE, BADGE_CLOSING, BADGE_NEUTRAL, BADGE_OPEN, BTN_GHOST, BTN_VOLT, PANEL } from '../drop/theme'
+import { BADGE, BADGE_CLOSING, BADGE_NEUTRAL, BADGE_OPEN, BTN_GHOST, PANEL } from '../drop/theme'
 import Icon from '../ui/Icon'
-import RegistrationStatus from './RegistrationStatus'
-import { needsRegistration } from './registrationRules'
+import HackathonCardActions from './HackathonCardActions'
 
 /** How many themes show before "+N more". */
 const THEME_LIMIT = 3
 
-const STATUS_TONE = { live: BADGE_OPEN, upcoming: BADGE_CLOSING, past: BADGE_NEUTRAL }
+const STATUS_TONE ={ live: BADGE_OPEN, upcoming: BADGE_CLOSING, past: BADGE_NEUTRAL }
 
 /** "Winter Build Sprint" → "WB"; "H" when the name has no letters. */
 function initialsOf(name) {
@@ -24,24 +23,13 @@ function initialsOf(name) {
 }
 
 /**
- * The card's main button text, by registration state. null while the card
- * shows its own Register button: that is then the one action on the card.
- */
-function cardActionLabel(hackathon, { registeredHere, fullHere, notEligibleHere }) {
-  if (!needsRegistration(hackathon)) return 'View hackathon'
-  if (registeredHere || hackathon.is_registered === true) return 'Continue to hackathon'
-  if (notEligibleHere || hackathon.is_eligible === false) return 'View details'
-  if (fullHere || hackathon.registration_full === true) return 'View details'
-  return null
-}
-
-/**
  * A released hackathon on the student dashboard: banner with status, name,
- * IST schedule, themes, and one main action (Register, or the button that
- * opens the hackathon). The whole card is one link to the hackathon; the
- * official site, when there is one, is a separate link.
+ * IST schedule, themes, and one main action that opens the hackathon. The
+ * card never registers by itself: registering is done with the Register
+ * button on the hackathon page. The whole card is one link to the
+ * hackathon; the official site, when there is one, is a separate link.
  */
-export default function StudentHackathonCard({ hackathon, onRegistrationFull }) {
+export default function StudentHackathonCard({ hackathon }) {
   // Banners are time-limited signed URLs; a stale one must not leave a broken image.
   const [bannerBroken, setBannerBroken] = useState(false)
   const status = getHackathonStatus(hackathon)
@@ -49,26 +37,6 @@ export default function StudentHackathonCard({ hackathon, onRegistrationFull }) 
   const extraThemes = Math.max(0, themes.length - THEME_LIMIT)
   const teamLabel = hackathon.featured_round?.team_mode_label || hackathon.team_mode_label
   const href = `/hackathons/${hackathon.id}`
-  // Registered from this card's Register button.
-  const [registeredHere, setRegisteredHere] = useState(false)
-  // Register refused because the hackathon filled up.
-  const [fullHere, setFullHere] = useState(false)
-  // Register refused because the student is not eligible.
-  const [notEligibleHere, setNotEligibleHere] = useState(false)
-  const actionLabel = cardActionLabel(hackathon, { registeredHere, fullHere, notEligibleHere })
-  // Register / ✓ Registered / not eligible / full (old hackathons: nothing).
-  const registrationStatus = (
-    <RegistrationStatus
-      hackathon={hackathon}
-      variant="card"
-      onRegistered={() => setRegisteredHere(true)}
-      onFull={() => {
-        setFullHere(true)
-        onRegistrationFull?.()
-      }}
-      onNotEligible={() => setNotEligibleHere(true)}
-    />
-  )
 
   return (
     <article
@@ -146,25 +114,9 @@ export default function StudentHackathonCard({ hackathon, onRegistrationFull }) 
           </div>
         </div>
 
-        {/* One main action: Register until the student is registered (or
-            can't register), then ✓ Registered and the button that opens the
-            hackathon. The status keeps one place so its state survives. */}
+        {/* One main action, which opens the hackathon (shared with the hackathon list). */}
         <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
-          {needsRegistration(hackathon) && (
-            // Not eligible / full: the explanation takes its own line.
-            <div className={actionLabel === 'View details' ? 'basis-full' : undefined}>
-              {registrationStatus}
-            </div>
-          )}
-          {actionLabel && (
-            <span
-              className={`${BTN_VOLT} pointer-events-none min-h-9 px-3.5 text-[13px]`}
-              aria-hidden="true"
-            >
-              {actionLabel}
-              <Icon name="arrowRight" size={14} />
-            </span>
-          )}
+          <HackathonCardActions hackathon={hackathon} />
           {hackathon.hackathon_url && (
             // Above the stretched link so it opens the external site instead.
             <a
