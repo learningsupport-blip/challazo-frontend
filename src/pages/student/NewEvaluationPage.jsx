@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { evaluationApi } from '../../api/evaluation'
 import { hackathonsApi } from '../../api/hackathons'
 import ParticipationPanel from '../../components/hackathons/ParticipationPanel'
@@ -274,7 +274,6 @@ export default function NewEvaluationPage() {
     { key: queryKeys.acceptedVideoTypes, staleTime: 5 * 60_000 },
   )
 
-  const [selectedHackathonId, setSelectedHackathonId] = useState('')
   // Enrollment gate: the backend decides whether this student may submit for
   // the selected hackathon (solo enrolled, or the team's leader).
   const [canSubmitHackathon, setCanSubmitHackathon] = useState(false)
@@ -302,12 +301,16 @@ export default function NewEvaluationPage() {
     [],
   )
 
+  // The hackathon the student came from: its round's Submit button passes the
+  // id in router state (kept across a reload). There is no picker; without
+  // it the page points back to the hackathon list.
+  const requestedHackathonId = location.state?.hackathonId || ''
   const activeHackathon = useMemo(
     () =>
-      hackathons?.find((hackathon) => hackathon.id === selectedHackathonId) ||
-      hackathons?.[0] ||
+      (requestedHackathonId &&
+        hackathons?.find((hackathon) => hackathon.id === requestedHackathonId)) ||
       null,
-    [hackathons, selectedHackathonId],
+    [hackathons, requestedHackathonId],
   )
   const activeTheme = useMemo(
     () =>
@@ -322,13 +325,6 @@ export default function NewEvaluationPage() {
   )
   const activeRequirement = activeRound?.evaluation_requirement || null
   const videoRequired = isVideoRequired(activeHackathon, roundIndex, participation)
-
-  useEffect(() => {
-    if (selectedHackathonId || !hackathons?.length) return
-    const requestedId = location.state?.hackathonId
-    const match = hackathons.find((hackathon) => hackathon.id === requestedId)
-    setSelectedHackathonId((match || hackathons[0]).id)
-  }, [hackathons, location.state, selectedHackathonId])
 
   useEffect(() => {
     const timeline = activeHackathon?.timeline || []
@@ -659,30 +655,24 @@ export default function NewEvaluationPage() {
               <Alert variant="warning" title="No requirement configured">
                 An administrator must configure a hackathon and evaluation requirement before you can submit.
               </Alert>
+            ) : !activeHackathon ? (
+              <Alert variant="warning" title="Choose a hackathon first">
+                Open a hackathon and use its round’s Submit button to start a submission.
+                <div className="submission-inline-action">
+                  <Button as={Link} to="/hackathons" variant="ghost" size="sm">
+                    Go to hackathons
+                  </Button>
+                </div>
+              </Alert>
             ) : (
               <>
-                <Select
-                  label="Hackathon"
-                  required
-                  value={activeHackathon.id}
-                  onChange={(event) => {
-                    const next = hackathons.find((hackathon) => hackathon.id === event.target.value)
-                    const firstRound = next?.timeline?.[0]
-                    setSelectedHackathonId(event.target.value)
-                    setSelectedThemeId('')
-                    setCanSubmitHackathon(false)
-                    setParticipation(null)
-                    setRoundIndex(roundIndexOf(firstRound, 0))
-                    setError('')
-                  }}
-                  hint="Your submission will appear in this hackathon’s admin review queue."
-                >
-                  {hackathons.map((hackathon) => (
-                    <option value={hackathon.id} key={hackathon.id}>
-                      {hackathon.name}
-                    </option>
-                  ))}
-                </Select>
+                <div className="field">
+                  <span className="label">Hackathon</span>
+                  <p className="text-[15px] font-semibold text-ink">{activeHackathon.name}</p>
+                  <span className="field__hint">
+                    Your submission will appear in this hackathon’s admin review queue.
+                  </span>
+                </div>
 
                 {/* Enrollment gate. onReady fires only when the backend says
                     this student may submit (solo enrolled, or team leader). */}

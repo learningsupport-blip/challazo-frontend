@@ -135,9 +135,41 @@ describe('Student card: registration', () => {
   })
 })
 
+/** The card's main button text, or null when it has none. */
+function cardActionOrNull() {
+  return screen.queryByText(/^(View & register|Continue to hackathon|View details|View hackathon)$/)
+}
+
+describe('Student card: one main action', () => {
+  it('shows only Register before registration', () => {
+    renderCard(REGISTER_OPEN)
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Register' })).toBeInTheDocument()
+    expect(cardActionOrNull()).not.toBeInTheDocument()
+    expect(screen.queryByText('View & register')).not.toBeInTheDocument()
+  })
+
+  it('swaps Register for ✓ Registered and one open button after registering', async () => {
+    const user = renderCard(REGISTER_OPEN)
+    await user.click(screen.getByRole('button', { name: 'Register' }))
+    expect(await screen.findByText('Registered')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Register' })).not.toBeInTheDocument()
+    expect(screen.getAllByText(/^(Continue to hackathon|View details|View hackathon)$/)).toHaveLength(1)
+    expect(cardAction()).toHaveTextContent('Continue to hackathon')
+  })
+
+  it('shows View details, not Register, after a NOT_ELIGIBLE refusal', async () => {
+    hackathonsApi.register.mockRejectedValue(apiError('NOT_ELIGIBLE', { reason: 'BATCH_NOT_ELIGIBLE' }))
+    const user = renderCard(REGISTER_OPEN)
+    await user.click(screen.getByRole('button', { name: 'Register' }))
+    expect(await screen.findByText('This hackathon is only for selected batches')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Register' })).not.toBeInTheDocument()
+    expect(cardAction()).toHaveTextContent('View details')
+  })
+})
+
 describe('Student card: main button text', () => {
   it.each([
-    ['eligible and not registered', REGISTER_OPEN, 'View & register'],
     ['registered', REGISTERED, 'Continue to hackathon'],
     ['not eligible', notEligible('CAMPUS_NOT_ELIGIBLE'), 'View details'],
     ['an old hackathon', OLD, 'View hackathon'],
@@ -300,6 +332,12 @@ describe('Detail page: registration', () => {
     expect(screen.queryByText('Registered')).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: 'I am Team Leader' })).toBeDisabled())
+  })
+
+  it('shows Cancel registration in the warning style', async () => {
+    renderDetail(REGISTERED)
+    const cancel = await screen.findByRole('button', { name: 'Cancel registration' })
+    expect(cancel).toHaveClass('text-missing', 'border-missing', 'hover:bg-missing', 'hover:text-white')
   })
 
   it('does nothing when the student picks No', async () => {

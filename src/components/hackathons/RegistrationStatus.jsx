@@ -15,6 +15,9 @@ import {
 import { needsRegistration } from './registrationRules'
 
 const REGISTRATIONS_FULL_TEXT = 'Registrations are full'
+// Warning style from the theme's red ("missing"): red text and border, red fill on hover.
+const CANCEL_BUTTON =
+  'border-missing text-missing hover:border-missing hover:bg-missing hover:text-white focus-visible:outline-missing'
 const REGISTERED_BADGE = `${BADGE} inline-flex items-center gap-1 border-emerald-600/30 bg-emerald-600/10 text-emerald-600`
 
 /**
@@ -35,6 +38,8 @@ export default function RegistrationStatus({
   onRegistered,
   onCancelled,
   onFull,
+  /** Runs when POST /register is refused as NOT_ELIGIBLE. */
+  onNotEligible,
   /** The page's own registered state (null: follow the server's is_registered). */
   registeredOverride = null,
 }) {
@@ -75,6 +80,7 @@ export default function RegistrationStatus({
       const code = participationErrorCode(err)
       if (code === 'NOT_ELIGIBLE') {
         setRefusedReason(err?.data?.detail?.reason || '')
+        onNotEligible?.()
       } else if (code === 'REGISTRATIONS_FULL') {
         setFullHere(true)
         invalidateQueries('hackathons')
@@ -126,6 +132,7 @@ export default function RegistrationStatus({
             type="button"
             variant="secondary"
             size="sm"
+            className={CANCEL_BUTTON}
             onClick={() => {
               setCancelError('')
               setConfirmCancel(true)

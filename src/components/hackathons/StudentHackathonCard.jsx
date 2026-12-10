@@ -23,19 +23,23 @@ function initialsOf(name) {
   return letters || 'H'
 }
 
-/** The card's main button text, by registration state. */
-function cardActionLabel(hackathon, registeredHere, fullHere) {
+/**
+ * The card's main button text, by registration state. null while the card
+ * shows its own Register button: that is then the one action on the card.
+ */
+function cardActionLabel(hackathon, { registeredHere, fullHere, notEligibleHere }) {
   if (!needsRegistration(hackathon)) return 'View hackathon'
   if (registeredHere || hackathon.is_registered === true) return 'Continue to hackathon'
-  if (hackathon.is_eligible === false) return 'View details'
+  if (notEligibleHere || hackathon.is_eligible === false) return 'View details'
   if (fullHere || hackathon.registration_full === true) return 'View details'
-  return 'View & register'
+  return null
 }
 
 /**
  * A released hackathon on the student dashboard: banner with status, name,
- * IST schedule, themes, and the way in. The whole card is one link to the
- * hackathon; the official site, when there is one, is a separate link.
+ * IST schedule, themes, and one main action (Register, or the button that
+ * opens the hackathon). The whole card is one link to the hackathon; the
+ * official site, when there is one, is a separate link.
  */
 export default function StudentHackathonCard({ hackathon, onRegistrationFull }) {
   // Banners are time-limited signed URLs; a stale one must not leave a broken image.
@@ -49,7 +53,22 @@ export default function StudentHackathonCard({ hackathon, onRegistrationFull }) 
   const [registeredHere, setRegisteredHere] = useState(false)
   // Register refused because the hackathon filled up.
   const [fullHere, setFullHere] = useState(false)
-  const actionLabel = cardActionLabel(hackathon, registeredHere, fullHere)
+  // Register refused because the student is not eligible.
+  const [notEligibleHere, setNotEligibleHere] = useState(false)
+  const actionLabel = cardActionLabel(hackathon, { registeredHere, fullHere, notEligibleHere })
+  // Register / ✓ Registered / not eligible / full (old hackathons: nothing).
+  const registrationStatus = (
+    <RegistrationStatus
+      hackathon={hackathon}
+      variant="card"
+      onRegistered={() => setRegisteredHere(true)}
+      onFull={() => {
+        setFullHere(true)
+        onRegistrationFull?.()
+      }}
+      onNotEligible={() => setNotEligibleHere(true)}
+    />
+  )
 
   return (
     <article
@@ -127,22 +146,25 @@ export default function StudentHackathonCard({ hackathon, onRegistrationFull }) 
           </div>
         </div>
 
-        {/* Register / Registered / not eligible; nothing for old hackathons. */}
-        <RegistrationStatus
-          hackathon={hackathon}
-          variant="card"
-          onRegistered={() => setRegisteredHere(true)}
-          onFull={() => {
-            setFullHere(true)
-            onRegistrationFull?.()
-          }}
-        />
-
+        {/* One main action: Register until the student is registered (or
+            can't register), then ✓ Registered and the button that opens the
+            hackathon. The status keeps one place so its state survives. */}
         <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
-          <span className={`${BTN_VOLT} pointer-events-none min-h-9 px-3.5 text-[13px]`} aria-hidden="true">
-            {actionLabel}
-            <Icon name="arrowRight" size={14} />
-          </span>
+          {needsRegistration(hackathon) && (
+            // Not eligible / full: the explanation takes its own line.
+            <div className={actionLabel === 'View details' ? 'basis-full' : undefined}>
+              {registrationStatus}
+            </div>
+          )}
+          {actionLabel && (
+            <span
+              className={`${BTN_VOLT} pointer-events-none min-h-9 px-3.5 text-[13px]`}
+              aria-hidden="true"
+            >
+              {actionLabel}
+              <Icon name="arrowRight" size={14} />
+            </span>
+          )}
           {hackathon.hackathon_url && (
             // Above the stretched link so it opens the external site instead.
             <a
