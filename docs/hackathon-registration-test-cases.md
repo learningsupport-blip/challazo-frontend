@@ -53,7 +53,7 @@ Use the hackathon from CR-09 (NIAT Program, Hyderabad, 2024-2028), with a publis
 
 | ID | Area | Steps | Expected result |
 |---|---|---|---|
-| SR-01 | Register button | Sign in as student **A**. Open the dashboard. | The hackathon card shows a **Register** button, and its main button says **View & register**. |
+| SR-01 | Register button | Sign in as student **A**. Open the dashboard. | The hackathon card shows one main button, **Register**, and no other main button. |
 | SR-02 | Register from the card | Click **Register** on the card. | The button changes to **✓ Registered**. The page does not open the hackathon. |
 | SR-03 | Detail page | Open the hackathon. | No Register box at the top. A small **Cancel registration** button is at the end of the page. Team, enroll and submit buttons work as before. |
 | SR-04 | Locked until registered | Make a second hackathon like CR-09. As student A, open it without registering. | A **Register** box is at the top. In Rounds, **I am Team Leader**, **I am Team Member**, **Enroll & Submit** and **Submit alone** are greyed out, with "Register to take part". |
@@ -75,7 +75,7 @@ Use a hackathon like CR-09 with a published team round, as student **A**.
 | CN-01 | Button on the page only | Register, then open the hackathon. Also look at its card on the dashboard. | On the detail page, a small **Cancel registration** button sits at the end of the page, after every section, with no **✓ Registered** badge. The card shows only **✓ Registered**, with no cancel button. |
 | CN-02 | Ask first | Click **Cancel registration**. | A box asks "Cancel your registration for this hackathon?" with **No** and **Yes**. |
 | CN-03 | No | Click **No**. | The box closes. Still registered: **Cancel registration** stays and the round buttons work. |
-| CN-04 | Yes | Click **Cancel registration** → **Yes**. | The top box goes back to **Register**. The round buttons are greyed out with "Register to take part". Reload: still not registered. The card shows **Register** and **View & register**. |
+| CN-04 | Yes | Click **Cancel registration** → **Yes**. | The top box goes back to **Register**. The round buttons are greyed out with "Register to take part". Reload: still not registered. The card shows only **Register** again. |
 | CN-05 | Register again | Click **Register**. | Registered again: **Cancel registration** is back at the end and the round buttons work. |
 | CN-06 | After joining a team | Click **I am Team Leader** and create a team (or submit). Click **Cancel registration** → **Yes**. | "You can't cancel after joining a team or submitting." Still registered. |
 | CN-07 | Phone size | At 375px wide, repeat CN-01 and CN-02. | The badge and button fit (they wrap if needed). The box fits the screen. |
@@ -84,8 +84,8 @@ Use a hackathon like CR-09 with a published team round, as student **A**.
 
 | ID | Area | Steps | Expected result |
 |---|---|---|---|
-| CB-01 | Not registered | As student **A**, look at a hackathon like CR-09 you have not registered for. | The main button says **View & register**. |
-| CB-02 | Registered | Click **Register** on that card. | The main button changes to **Continue to hackathon** at once. Clicking the card still opens the hackathon. |
+| CB-01 | Not registered | As student **A**, look at a hackathon like CR-09 you have not registered for. | The only main button is **Register**. Clicking elsewhere on the card still opens the hackathon. |
+| CB-02 | Registered | Click **Register** on that card. | **Register** is replaced at once by **✓ Registered** and one **Continue to hackathon** button. Clicking the card still opens the hackathon. |
 | CB-03 | Not eligible | As student **B** (Chennai), look at the CR-09 card. | **View details**. |
 | CB-04 | Old hackathon | Look at an old hackathon's card (or one with registration off, CR-10). | **View hackathon**, as before. |
 

@@ -35,6 +35,8 @@ export default function RegistrationStatus({
   onRegistered,
   onCancelled,
   onFull,
+  /** Runs when POST /register is refused as NOT_ELIGIBLE. */
+  onNotEligible,
   /** The page's own registered state (null: follow the server's is_registered). */
   registeredOverride = null,
 }) {
@@ -75,6 +77,7 @@ export default function RegistrationStatus({
       const code = participationErrorCode(err)
       if (code === 'NOT_ELIGIBLE') {
         setRefusedReason(err?.data?.detail?.reason || '')
+        onNotEligible?.()
       } else if (code === 'REGISTRATIONS_FULL') {
         setFullHere(true)
         invalidateQueries('hackathons')
