@@ -60,6 +60,18 @@ export const authV2Api = {
 }
 
 /**
+ * Codes that send a failed new-service login to the existing login. The last
+ * three come from the backend's /auth-v2 forwarder: the service is down (502),
+ * not set up (503) or too slow (504).
+ */
+const OLD_LOGIN_CODES = [
+  'INVALID_CREDENTIALS',
+  'AUTH_SERVICE_UNAVAILABLE',
+  'AUTH_SERVICE_DISABLED',
+  'AUTH_SERVICE_TIMEOUT',
+]
+
+/**
  * Should a failed new-service login be tried again on the existing login?
  *
  * Yes for a wrong email or password: Super Admin, staff and everyone who signed
@@ -69,7 +81,7 @@ export const authV2Api = {
  * new service said about a real account there (disabled, pending approval).
  */
 export function shouldUseOldLogin(err) {
-  if (err?.code === 'INVALID_CREDENTIALS') return true
+  if (OLD_LOGIN_CODES.includes(err?.code)) return true
   const status = Number(err?.status)
   return status === 0 || status === 404 || status >= 500
 }

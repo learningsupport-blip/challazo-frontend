@@ -134,14 +134,21 @@ describe('Auth context: switch on', () => {
     expect(screen.getByText(ADMIN.email)).toBeInTheDocument()
   })
 
-  it('falls back when the new service cannot be reached', async () => {
+  it.each([
+    [502, 'AUTH_SERVICE_UNAVAILABLE'],
+    [503, 'AUTH_SERVICE_DISABLED'],
+    [504, 'AUTH_SERVICE_TIMEOUT'],
+    [404, undefined],
+  ])('falls back when the new service cannot answer (%s %s)', async (status, code) => {
     await renderProvider({ useAuthService: true })
-    authV2Api.login.mockRejectedValue(apiError(404))
+    authV2Api.login.mockRejectedValue(apiError(status, code))
     authApi.me.mockResolvedValue(ADMIN)
 
     await act(() => ctx.login({ email: ADMIN.email, password: 'secret1' }))
 
-    expect(authApi.login).toHaveBeenCalled()
+    expect(authApi.login).toHaveBeenCalledWith({ email: ADMIN.email, password: 'secret1' })
+    expect(hasAuthV2Session()).toBe(false)
+    expect(screen.getByText(ADMIN.email)).toBeInTheDocument()
   })
 
   it('does not fall back for a disabled new-service account', async () => {
