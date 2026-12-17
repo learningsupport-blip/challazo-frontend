@@ -1,6 +1,13 @@
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { authApi } from '../api/auth'
-import { ApiError, clearCsrfToken, onSessionExpired } from '../api/client'
+import { authV2Api, shouldUseOldLogin } from '../api/authV2'
+import {
+  ApiError,
+  clearAuthV2Session,
+  clearCsrfToken,
+  hasAuthV2Session,
+  onSessionExpired,
+} from '../api/client'
 import { clearQueryCache } from '../lib/queryCache'
 import { prefetchForRole } from '../lib/prefetch'
 import { identifyUser, trackEvent } from '../lib/logrocket'
@@ -15,6 +22,9 @@ const REVALIDATE_MS = 60_000
 // eslint-disable-next-line react-refresh/only-export-components
 export const AuthContext = createContext(null)
 
+/** The signed-in user, from the service this session belongs to. */
+const fetchMe = () => (hasAuthV2Session() ? authV2Api.me() : authApi.me())
+
 /**
  * Provides authentication state. Because the backend uses an HttpOnly cookie,
  * we determine the session by calling /auth/me on mount rather than reading a
@@ -28,13 +38,41 @@ export function AuthProvider({ children }) {
   // because you asked to be", so the login screen can explain itself.
   const [sessionExpired, setSessionExpired] = useState(false)
 
+  // Super Admin's "Use new auth service" switch, read once from the public
+  // registration config. Off until known, and off when it cannot be read:
+  // then sign-up and login work exactly as before.
+  const [authServiceOn, setAuthServiceOn] = useState(false)
+  const [authServiceReady, setAuthServiceReady] = useState(false)
+  const authServiceFlagRef = useRef(null)
+
+  const loadAuthServiceFlag = useCallback(() => {
+    if (!authServiceFlagRef.current) {
+      authServiceFlagRef.current = authApi
+        .registrationConfig()
+        .then(
+          (config) => config?.use_auth_service === true,
+          () => false,
+        )
+        .then((on) => {
+          setAuthServiceOn(on)
+          setAuthServiceReady(true)
+          return on
+        })
+    }
+    return authServiceFlagRef.current
+  }, [])
+
   const refresh = useCallback(async () => {
     try {
-      const me = await authApi.me()
-      try {
-        await authApi.csrf()
-      } catch {
-        // Session is valid; CSRF bootstrap is best-effort (login JSON still works).
+      // A new-service session restores itself here: with no token after a
+      // reload, the client refreshes once and replays this call.
+      const me = await fetchMe()
+      if (!hasAuthV2Session()) {
+        try {
+          await authApi.csrf()
+        } catch {
+          // Session is valid; CSRF bootstrap is best-effort (login JSON still works).
+        }
       }
       setUser(me)
       return me
@@ -46,6 +84,10 @@ export function AuthProvider({ children }) {
       return null
     }
   }, [])
+
+  useEffect(() => {
+    loadAuthServiceFlag()
+  }, [loadAuthServiceFlag])
 
   useEffect(() => {
     let active = true
@@ -69,6 +111,7 @@ export function AuthProvider({ children }) {
    * A second redirect from here would race it and lose that return path.
    */
   const expireSession = useCallback(() => {
+    clearAuthV2Session()
     clearCsrfToken()
     clearQueryCache()
     setUser(null)
@@ -115,7 +158,7 @@ export function AuthProvider({ children }) {
       lastCheckedAt = Date.now()
       // A 401 reaches onSessionExpired on its own; there is nothing to do with
       // the rejection here beyond not letting it surface as unhandled.
-      authApi.me().catch(() => {})
+      fetchMe().catch(() => {})
     }
 
     window.addEventListener('focus', revalidate)
@@ -130,20 +173,38 @@ export function AuthProvider({ children }) {
   const login = useCallback(
     async (credentials) => {
       setSessionExpired(false)
-      await authApi.login(credentials)
+      // Switch on: the new service first. A wrong password there (or the
+      // service unreachable) falls back to the existing login, so Super Admin
+      // and staff, who are not in the new service yet, can still sign in.
+      const viaNewService =
+        (await loadAuthServiceFlag()) &&
+        (await authV2Api.login(credentials).then(
+          () => true,
+          (err) => {
+            if (!shouldUseOldLogin(err)) throw err
+            return false
+          },
+        ))
+      if (!viaNewService) {
+        clearAuthV2Session()
+        await authApi.login(credentials)
+      }
       const me = await refresh()
       // Prefetch starts before navigation so the destination page often hits a warm cache.
       if (me?.role && me.profile_completed !== false) prefetchForRole(me.role)
       if (me) trackEvent('Signed In', { role: me.role || '' })
       return me
     },
-    [refresh],
+    [refresh, loadAuthServiceFlag],
   )
 
   const logout = useCallback(async () => {
     try {
-      await authApi.logout()
+      // Whoever signed in through the new service signs out there.
+      if (hasAuthV2Session()) await authV2Api.logout()
+      else await authApi.logout()
     } finally {
+      clearAuthV2Session()
       clearCsrfToken()
       clearQueryCache()
       setUser(null)
@@ -158,12 +219,14 @@ export function AuthProvider({ children }) {
       loading,
       isAuthenticated: !!user,
       sessionExpired,
+      authServiceOn,
+      authServiceReady,
       refresh,
       login,
       logout,
       setUser,
     }),
-    [user, loading, sessionExpired, refresh, login, logout],
+    [user, loading, sessionExpired, authServiceOn, authServiceReady, refresh, login, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
