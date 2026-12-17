@@ -83,6 +83,7 @@ export default function StudentProfileForm() {
         <StudentProfileFields
           api={isNewService ? authV2Api : authApi}
           configPhoneRequired={isNewService ? false : phoneRequired}
+          indiaOnly={isNewService}
         />
       ) : (
         <LoadingBlock label="Loading…" />
@@ -127,7 +128,12 @@ function ProfileDialog({ children }) {
   )
 }
 
-function StudentProfileFields({ api: authClient = authApi, configPhoneRequired }) {
+/**
+ * The new auth service takes Indian numbers only, as the 10 digits without +91.
+ * With `indiaOnly` the dialling code is fixed to +91 and the number is sent bare.
+ */
+function StudentProfileFields({ api: authClient = authApi, configPhoneRequired, indiaOnly = false }) {
+  const mobileToSend = (e164) => (indiaOnly ? e164.replace(/^\+91/, '') : e164)
   const navigate = useNavigate()
   const { user, refresh } = useAuth()
   const [form, setForm] = useState({
@@ -152,7 +158,7 @@ function StudentProfileFields({ api: authClient = authApi, configPhoneRequired }
     emailRequired: false,
     phoneRequired,
     startSession: async ({ mobile }) => {
-      const data = await authClient.studentProfileStart({ mobile_number: mobile })
+      const data = await authClient.studentProfileStart({ mobile_number: mobileToSend(mobile) })
       if (typeof data?.mobile_verification_required === 'boolean') {
         setServerOtp(data.mobile_verification_required)
       }
@@ -205,7 +211,7 @@ function StudentProfileFields({ api: authClient = authApi, configPhoneRequired }
     !!universityId && !batchesError && (!batchesCurrent || (batchesFetching && !batchData))
   const noBatches = batchesCurrent && !batchesLoading && !batchesError && batches.length === 0
 
-  const fieldErrors = validateStudentProfileForm(form, { niat: isNiat })
+  const fieldErrors = validateStudentProfileForm(form, { niat: isNiat, tenDigits: indiaOnly })
   const canSubmit =
     verification.bothVerified && !noBatches && Object.keys(fieldErrors).length === 0 && !saving
 
@@ -241,7 +247,7 @@ function StudentProfileFields({ api: authClient = authApi, configPhoneRequired }
 
   const handleSubmit = async (event) => {
     event.preventDefault()
-    const validation = validateStudentProfileForm(form, { niat: isNiat })
+    const validation = validateStudentProfileForm(form, { niat: isNiat, tenDigits: indiaOnly })
     setErrors(validation)
     if (Object.keys(validation).length) return
     if (!verification.bothVerified) {
@@ -255,7 +261,7 @@ function StudentProfileFields({ api: authClient = authApi, configPhoneRequired }
       const sessionId = await verification.ensureFullSession()
       await authClient.studentProfileComplete({
         session_id: sessionId,
-        mobile_number: verification.phoneE164,
+        mobile_number: mobileToSend(verification.phoneE164),
         ...(isNiat
           ? {
               university_id: form.university_id,
@@ -295,7 +301,9 @@ function StudentProfileFields({ api: authClient = authApi, configPhoneRequired }
 
   const disabledReason = !verification.phoneReady
     ? 'Enter your portal linked mobile number.'
-    : !verification.bothVerified
+    : indiaOnly && fieldErrors.mobile_national
+      ? 'Enter your 10-digit mobile number.'
+      : !verification.bothVerified
       ? 'Verify your mobile number to continue.'
       : noBatches
         ? NO_BATCHES_MESSAGE
@@ -312,6 +320,7 @@ function StudentProfileFields({ api: authClient = authApi, configPhoneRequired }
       onChange={update}
       error={errors.mobile_national}
       locked={verification.phoneState === VERIFY.VERIFIED}
+      countryFixed={indiaOnly}
     />
   )
 

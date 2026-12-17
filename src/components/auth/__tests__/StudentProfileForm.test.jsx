@@ -245,13 +245,61 @@ describe('StudentProfileForm: Complete profile', () => {
     await user.click(completeButton())
 
     await screen.findByText('Student home')
-    expect(authV2Api.studentProfileStart).toHaveBeenCalledWith({ mobile_number: '+919876543210' })
+    // The auth service takes the 10 digits only, without +91.
+    expect(authV2Api.studentProfileStart).toHaveBeenCalledWith({ mobile_number: '9876543210' })
     expect(authV2Api.studentProfileComplete).toHaveBeenCalledWith({
       session_id: 'v2-profile',
-      mobile_number: '+919876543210',
+      mobile_number: '9876543210',
     })
     expect(authApi.studentProfileStart).not.toHaveBeenCalled()
     expect(authApi.studentProfileComplete).not.toHaveBeenCalled()
+  })
+
+  it('fixes +91 and asks for exactly 10 digits for new auth service users', async () => {
+    session.newService = true
+    authV2Api.studentProfileStart.mockResolvedValue({
+      session_id: 'v2-profile',
+      mobile_verification_required: false,
+      product_category: 'GENERAL',
+    })
+    authV2Api.studentProfileComplete.mockResolvedValue({ access_token: 'new', profile_completed: true })
+    auth.refresh.mockResolvedValue({ ...GENERAL_USER, profile_completed: true })
+    const user = renderPopup(GENERAL_USER)
+    const mobile = await mobileInput()
+
+    // +91 is shown as text, not a country picker.
+    const country = within(fieldOf(mobile)).getByLabelText('Country code')
+    expect(country.tagName).not.toBe('SELECT')
+    expect(country).toHaveTextContent('+91')
+
+    // 9 and 11 digits are not sent.
+    await user.type(mobile, '987654321')
+    expect(completeButton()).toBeDisabled()
+    expect(screen.getByText('Enter your 10-digit mobile number.')).toBeInTheDocument()
+    await user.type(mobile, '01')
+    expect(completeButton()).toBeDisabled()
+    expect(authV2Api.studentProfileStart).not.toHaveBeenCalled()
+
+    await user.clear(mobile)
+    await user.type(mobile, '6305923644')
+    expect(completeButton()).toBeEnabled()
+    await user.click(completeButton())
+
+    await screen.findByText('Student home')
+    expect(authV2Api.studentProfileComplete).toHaveBeenCalledWith({
+      session_id: 'v2-profile',
+      mobile_number: '6305923644',
+    })
+  })
+
+  it('keeps the country picker and the full number for the old flow', async () => {
+    const user = renderPopup(GENERAL_USER)
+    const mobile = await mobileInput()
+    expect(within(fieldOf(mobile)).getByLabelText('Country code').tagName).toBe('SELECT')
+    await user.type(mobile, '6305923644')
+    await user.click(completeButton())
+    await waitFor(() => expect(authApi.studentProfileComplete).toHaveBeenCalledTimes(1))
+    expect(authApi.studentProfileStart).toHaveBeenCalledWith({ mobile_number: '+916305923644' })
   })
 
   it('shows MOBILE_TAKEN under the mobile field when sending the OTP', async () => {

@@ -128,9 +128,14 @@ export function validateStudentSignupForm(form) {
  * a NIAT product also needs campus, batch and NIAT ID.
  * @returns {Record<string,string>} field -> error message (empty when valid)
  */
-export function validateStudentProfileForm(form, { niat = false } = {}) {
+export function validateStudentProfileForm(form, { niat = false, tenDigits = false } = {}) {
   const errors = {}
-  if (!isE164(toE164(form.country_code, form.mobile_national))) {
+  if (tenDigits) {
+    // The new auth service takes Indian numbers only, as exactly 10 digits.
+    if (!/^\d{10}$/.test(String(form.mobile_national || '').replace(/\s/g, ''))) {
+      errors.mobile_national = 'Enter a 10-digit mobile number'
+    }
+  } else if (!isE164(toE164(form.country_code, form.mobile_national))) {
     errors.mobile_national = 'Enter a valid mobile number'
   }
   if (niat) {
