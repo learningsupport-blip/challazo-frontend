@@ -41,6 +41,14 @@ function apiError(status, code) {
   })
 }
 
+// What the existing /auth/login returns for a wrong email or password.
+function oldInvalid() {
+  return new ApiError('Invalid email or password', {
+    status: 401,
+    data: { detail: 'Invalid email or password' },
+  })
+}
+
 // The latest context value, for the tests to call login and logout on.
 let ctx
 function Probe() {
@@ -85,6 +93,53 @@ describe('Auth context: switch off', () => {
     expect(authV2Api.login).not.toHaveBeenCalled()
     expect(screen.getByText(ADMIN.email)).toBeInTheDocument()
     expect(ctx.authServiceOn).toBe(false)
+  })
+
+  it('tries the new service after invalid credentials and continues as a new-service session', async () => {
+    await renderProvider({ useAuthService: false })
+    authApi.login.mockRejectedValue(oldInvalid())
+    authV2Api.login.mockImplementation(async () => {
+      setAuthV2Token('abc')
+      return { access_token: 'abc' }
+    })
+
+    await act(() => ctx.login({ email: STUDENT.email, password: 'secret1' }))
+
+    expect(authApi.login).toHaveBeenCalledTimes(1)
+    expect(authV2Api.login).toHaveBeenCalledWith({ email: STUDENT.email, password: 'secret1' })
+    expect(authApi.login.mock.invocationCallOrder[0]).toBeLessThan(
+      authV2Api.login.mock.invocationCallOrder[0],
+    )
+    expect(hasAuthV2Session()).toBe(true)
+    expect(authV2Api.me).toHaveBeenCalled()
+    expect(screen.getByText(STUDENT.email)).toBeInTheDocument()
+  })
+
+  it.each([
+    [502, 'AUTH_SERVICE_UNAVAILABLE'],
+    [503, 'AUTH_SERVICE_DISABLED'],
+    [504, 'AUTH_SERVICE_TIMEOUT'],
+    [401, 'INVALID_CREDENTIALS'],
+  ])('shows the original error when the new service also fails (%s %s)', async (status, code) => {
+    await renderProvider({ useAuthService: false })
+    const original = oldInvalid()
+    authApi.login.mockRejectedValue(original)
+    authV2Api.login.mockRejectedValue(apiError(status, code))
+
+    await expect(ctx.login({ email: STUDENT.email, password: 'wrong' })).rejects.toBe(original)
+    expect(original.message).toBe('Invalid email or password')
+    expect(hasAuthV2Session()).toBe(false)
+    expect(screen.getByText('signed out')).toBeInTheDocument()
+  })
+
+  it('does not try the new service when the existing login fails for another reason', async () => {
+    await renderProvider({ useAuthService: false })
+    authApi.login.mockRejectedValue(apiError(500))
+
+    await expect(ctx.login({ email: ADMIN.email, password: 'secret1' })).rejects.toMatchObject({
+      status: 500,
+    })
+    expect(authV2Api.login).not.toHaveBeenCalled()
   })
 
   it('stays off when the flag cannot be read', async () => {
@@ -149,6 +204,20 @@ describe('Auth context: switch on', () => {
     expect(authApi.login).toHaveBeenCalledWith({ email: ADMIN.email, password: 'secret1' })
     expect(hasAuthV2Session()).toBe(false)
     expect(screen.getByText(ADMIN.email)).toBeInTheDocument()
+  })
+
+  it('keeps the order: new service first, then the existing login, and no second try', async () => {
+    await renderProvider({ useAuthService: true })
+    authV2Api.login.mockRejectedValue(apiError(401, 'INVALID_CREDENTIALS'))
+    const original = oldInvalid()
+    authApi.login.mockRejectedValue(original)
+
+    await expect(ctx.login({ email: STUDENT.email, password: 'wrong' })).rejects.toBe(original)
+    expect(authV2Api.login).toHaveBeenCalledTimes(1)
+    expect(authApi.login).toHaveBeenCalledTimes(1)
+    expect(authV2Api.login.mock.invocationCallOrder[0]).toBeLessThan(
+      authApi.login.mock.invocationCallOrder[0],
+    )
   })
 
   it('does not fall back for a disabled new-service account', async () => {

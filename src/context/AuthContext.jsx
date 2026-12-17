@@ -176,8 +176,9 @@ export function AuthProvider({ children }) {
       // Switch on: the new service first. A wrong password there (or the
       // service unreachable) falls back to the existing login, so Super Admin
       // and staff, who are not in the new service yet, can still sign in.
+      const switchOn = await loadAuthServiceFlag()
       const viaNewService =
-        (await loadAuthServiceFlag()) &&
+        switchOn &&
         (await authV2Api.login(credentials).then(
           () => true,
           (err) => {
@@ -187,7 +188,17 @@ export function AuthProvider({ children }) {
         ))
       if (!viaNewService) {
         clearAuthV2Session()
-        await authApi.login(credentials)
+        await authApi.login(credentials).catch((oldErr) => {
+          // Switch on: the new service was already tried, so this is final.
+          // Switch off: someone who signed up through the new service is not
+          // in the existing login, so a wrong email or password (401) is tried
+          // there too. If that fails too (wrong password, service down), the
+          // original "Invalid email or password" is shown.
+          if (switchOn || oldErr?.status !== 401) throw oldErr
+          return authV2Api.login(credentials).catch((newErr) => {
+            throw shouldUseOldLogin(newErr) ? oldErr : newErr
+          })
+        })
       }
       const me = await refresh()
       // Prefetch starts before navigation so the destination page often hits a warm cache.
