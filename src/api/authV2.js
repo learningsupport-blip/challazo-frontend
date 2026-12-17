@@ -1,7 +1,8 @@
 import { api, clearAuthV2Session, setAuthV2Token } from './client'
 
 /**
- * The new auth service, forwarded by the backend under /auth-v2. Paths and
+ * The new auth service, forwarded by the backend: /auth-v2/<path> reaches the
+ * service's /auth/<path>, so /auth-v2/login here is its /auth/login. Paths and
  * JSON fields are the same as the backend's /auth endpoints; only login,
  * sign-up and profile saves differ: they answer with an access token (kept by
  * the client, sent as "Authorization: Bearer") instead of a session cookie.
@@ -9,7 +10,7 @@ import { api, clearAuthV2Session, setAuthV2Token } from './client'
  * Used only while Super Admin's "Use new auth service" is on, and for the
  * people who signed in through it. Everything else stays on authApi.
  */
-const V2 = '/auth-v2/auth'
+const V2 = '/auth-v2'
 
 /** A 401 from these is an answer (wrong password, bad code), not an expired session. */
 const NO_AUTH_RETRY = { skipAuthRetry: true }

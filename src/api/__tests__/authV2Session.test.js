@@ -64,7 +64,7 @@ describe('API client: new-service session', () => {
     await expect(api.get('/hackathons/h1')).resolves.toEqual({ id: 'h1' })
 
     expect(fetchMock).toHaveBeenCalledTimes(3)
-    expect(fetchMock.mock.calls[1][0]).toMatch(/\/auth-v2\/auth\/refresh$/)
+    expect(fetchMock.mock.calls[1][0]).toMatch(/\/auth-v2\/refresh$/)
     expect(fetchMock.mock.calls[1][1].method).toBe('POST')
     expect(headerOf(fetchMock.mock.calls[2], 'Authorization')).toBe('Bearer new')
   })
@@ -72,7 +72,7 @@ describe('API client: new-service session', () => {
   it('shares one refresh between requests that fail together', async () => {
     setAuthV2Token('old')
     fetchMock.mockImplementation((url) => {
-      if (String(url).endsWith('/auth-v2/auth/refresh')) return Promise.resolve(json({ access_token: 'new' }))
+      if (String(url).endsWith('/auth-v2/refresh')) return Promise.resolve(json({ access_token: 'new' }))
       return Promise.resolve(
         fetchMock.mock.calls.filter(([u]) => u === url).length === 1
           ? json({ detail: 'expired' }, 401)
@@ -82,7 +82,7 @@ describe('API client: new-service session', () => {
 
     await Promise.all([api.get('/a'), api.get('/b')])
 
-    const refreshes = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/auth-v2/auth/refresh'))
+    const refreshes = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/auth-v2/refresh'))
     expect(refreshes).toHaveLength(1)
   })
 
@@ -119,8 +119,29 @@ describe('authV2Api', () => {
   it('keeps the token from login and calls the /auth-v2 path', async () => {
     fetchMock.mockResolvedValue(json({ role: 'student', access_token: 'abc' }))
     await authV2Api.login({ email: 'a@b.co', password: 'secret1' })
-    expect(fetchMock.mock.calls[0][0]).toMatch(/\/auth-v2\/auth\/login$/)
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/auth-v2\/login$/)
     expect(hasAuthV2Session()).toBe(true)
+  })
+
+  it('calls /auth-v2/<path>, with no extra /auth (the backend adds it)', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json({ session_id: 's' })))
+    const calls = [
+      [() => authV2Api.registerStart({ email: 'a@b.co' }), '/auth-v2/register/start'],
+      [() => authV2Api.sendEmailOtp({ session_id: 's', email: 'a@b.co' }), '/auth-v2/email/send-otp'],
+      [() => authV2Api.verifyEmailOtp({ session_id: 's', code: '1' }), '/auth-v2/email/verify-otp'],
+      [() => authV2Api.registerComplete({ session_id: 's' }), '/auth-v2/register/complete'],
+      [() => authV2Api.login({ email: 'a@b.co', password: 'x' }), '/auth-v2/login'],
+      [() => authV2Api.me(), '/auth-v2/me'],
+      [() => authV2Api.studentProfileStart({ mobile_number: '1' }), '/auth-v2/student-profile/start'],
+      [
+        () => authV2Api.studentProfileComplete({ session_id: 's' }),
+        '/auth-v2/student-profile/complete',
+      ],
+      [() => authV2Api.logout(), '/auth-v2/logout'],
+    ]
+    for (const [call] of calls) await call()
+    const paths = fetchMock.mock.calls.map(([url]) => new URL(url, 'http://x').pathname)
+    expect(paths).toEqual(calls.map(([, path]) => path))
   })
 
   it('does not refresh on a wrong password', async () => {

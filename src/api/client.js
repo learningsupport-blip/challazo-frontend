@@ -76,9 +76,9 @@ csrfTokenMemory = readSessionCsrf()
  * and sign-up with an access token in the body, sent as "Authorization:
  * Bearer"; its refresh token is an httpOnly cookie. The access token stays in
  * memory only. A marker in localStorage says "this browser signed in through
- * the new service", so a reload gets a fresh token from /auth-v2/auth/refresh.
+ * the new service", so a reload gets a fresh token from /auth-v2/refresh.
  */
-const AUTH_V2_REFRESH_PATH = '/auth-v2/auth/refresh'
+const AUTH_V2_REFRESH_PATH = '/auth-v2/refresh'
 const AUTH_V2_MARKER_KEY = 'auth_v2_session'
 
 let authV2Token = null
@@ -159,7 +159,7 @@ function addAuthV2Header(headers) {
  * Signing out deliberately: the cookie is meant to be gone, so a 401 here is
  * the expected answer rather than a session dying under the user.
  */
-const SIGN_OUT_PATHS = ['/auth/logout', '/auth-v2/auth/logout']
+const SIGN_OUT_PATHS = ['/auth/logout', '/auth-v2/logout']
 const isSignOutPath = (path) => SIGN_OUT_PATHS.some((prefix) => path.startsWith(prefix))
 
 const sessionExpiryHandlers = new Set()
