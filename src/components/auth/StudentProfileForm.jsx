@@ -135,7 +135,7 @@ function ProfileDialog({ children }) {
 function StudentProfileFields({ api: authClient = authApi, configPhoneRequired, indiaOnly = false }) {
   const mobileToSend = (e164) => (indiaOnly ? e164.replace(/^\+91/, '') : e164)
   const navigate = useNavigate()
-  const { user, refresh } = useAuth()
+  const { user, refresh, continueAuthV2Session } = useAuth()
   const [form, setForm] = useState({
     country_code: '+91',
     mobile_national: '',
@@ -259,7 +259,7 @@ function StudentProfileFields({ api: authClient = authApi, configPhoneRequired, 
     setSubmitError('')
     try {
       const sessionId = await verification.ensureFullSession()
-      await authClient.studentProfileComplete({
+      const saved = await authClient.studentProfileComplete({
         session_id: sessionId,
         mobile_number: mobileToSend(verification.phoneE164),
         ...(isNiat
@@ -271,7 +271,9 @@ function StudentProfileFields({ api: authClient = authApi, configPhoneRequired, 
           : {}),
       })
       // profile_completed is now true, so homePath() is the student dashboard.
-      const me = await refresh()
+      // New service: the save answered with new tokens and the updated user.
+      const me =
+        authClient === authV2Api ? await continueAuthV2Session(saved) : await refresh()
       trackEvent('Student Profile Completed', { productCategory: me?.product_category || '' })
       navigate(homePath(me), { replace: true })
     } catch (err) {

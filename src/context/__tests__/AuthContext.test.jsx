@@ -220,6 +220,70 @@ describe('Auth context: switch on', () => {
     )
   })
 
+  it('continues a sign-up session: reads the user from /auth-v2/me', async () => {
+    await renderProvider({ useAuthService: true })
+    authV2Api.me.mockResolvedValue({ ...STUDENT, profile_completed: false })
+    setAuthV2Token('abc')
+
+    let me
+    await act(async () => {
+      me = await ctx.continueAuthV2Session({ ...STUDENT, user_id: 'u1', access_token: 'abc' })
+    })
+
+    expect(me).toEqual({ ...STUDENT, profile_completed: false })
+    expect(authV2Api.me).toHaveBeenCalled()
+    expect(screen.getByText(STUDENT.email)).toBeInTheDocument()
+  })
+
+  it('uses the sign-up response when /auth-v2/me cannot answer, instead of signing out', async () => {
+    await renderProvider({ useAuthService: true })
+    authV2Api.me.mockRejectedValue(apiError(502, 'AUTH_SERVICE_UNAVAILABLE'))
+    setAuthV2Token('abc')
+
+    let me
+    await act(async () => {
+      me = await ctx.continueAuthV2Session({
+        user_id: 'u1',
+        email: STUDENT.email,
+        role: 'student',
+        profile_completed: false,
+        access_token: 'abc',
+        token_type: 'Bearer',
+        expires_in: 900,
+        csrf_token: 'c1',
+        message: 'Registration successful',
+      })
+    })
+
+    expect(me).toEqual({
+      id: 'u1',
+      user_id: 'u1',
+      email: STUDENT.email,
+      role: 'student',
+      profile_completed: false,
+    })
+    expect(hasAuthV2Session()).toBe(true)
+    expect(screen.getByText(STUDENT.email)).toBeInTheDocument()
+  })
+
+  it('ends signed out when the new session itself is refused', async () => {
+    await renderProvider({ useAuthService: true })
+    setAuthV2Token('abc')
+    // The client's refresh failed with 401 and cleared the session.
+    authV2Api.me.mockImplementation(async () => {
+      clearAuthV2Session()
+      throw apiError(401, 'INVALID_TOKEN')
+    })
+
+    let me
+    await act(async () => {
+      me = await ctx.continueAuthV2Session({ ...STUDENT, access_token: 'abc' })
+    })
+
+    expect(me).toBeNull()
+    expect(screen.getByText('signed out')).toBeInTheDocument()
+  })
+
   it('does not fall back for a disabled new-service account', async () => {
     await renderProvider({ useAuthService: true })
     authV2Api.login.mockRejectedValue(apiError(403, 'ACCOUNT_DISABLED'))

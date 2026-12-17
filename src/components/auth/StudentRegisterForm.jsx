@@ -6,6 +6,7 @@ import Alert from '../ui/Alert'
 import OtpRow from './OtpRow'
 import PasswordFields from './PasswordFields'
 import { authApi } from '../../api/auth'
+import { authV2Api } from '../../api/authV2'
 import { AUTH_ERROR, authErrorCode, authErrorField, authErrorMessage } from '../../api/authErrors'
 import { setCsrfToken } from '../../api/client'
 import { productsApi } from '../../api/products'
@@ -13,6 +14,7 @@ import { useAsync } from '../../hooks/useAsync'
 import { useAuth } from '../../hooks/useAuth'
 import { VERIFY, useRegistrationVerification } from '../../hooks/useRegistrationVerification'
 import { queryKeys } from '../../lib/queryKeys'
+import { homePath } from '../../utils/access'
 import { ROLE_HOME } from '../../utils/constants'
 import { validateStudentSignupForm } from '../../utils/validators'
 import { trackEvent } from '../../lib/logrocket'
@@ -65,7 +67,8 @@ const signupErrorMessage = (err, fallback) =>
  */
 export default function StudentRegisterForm({ api: authClient = authApi }) {
   const navigate = useNavigate()
-  const { refresh } = useAuth()
+  const { refresh, continueAuthV2Session } = useAuth()
+  const isNewService = authClient === authV2Api
   const [form, setForm] = useState(INITIAL)
   const [errors, setErrors] = useState({})
   // Fields the user has visited and left. A field's own rule (empty, bad
@@ -161,6 +164,16 @@ export default function StudentRegisterForm({ api: authClient = authApi }) {
         ...(isYes ? { product_id: form.product_id } : {}),
       })
       if (data?.csrf_token) setCsrfToken(data.csrf_token)
+      if (isNewService) {
+        // The response already signed the student in (access token kept by
+        // authV2Api): continue as after a login, straight to the next screen,
+        // which is Complete profile while profile_completed is false.
+        const me = await continueAuthV2Session(data)
+        trackEvent('Student Registered', { signupVersion: 2, nxtwaveStudent: isYes })
+        // No user only when the new session itself was refused: sign in then.
+        navigate(me ? homePath(me) : '/login', { replace: true })
+        return
+      }
       await refresh()
       trackEvent('Student Registered', { signupVersion: 2, nxtwaveStudent: isYes })
       // profile_completed is false: Layout sends the student on to /complete-profile.

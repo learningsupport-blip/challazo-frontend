@@ -48,7 +48,7 @@ vi.mock('../../../lib/firebasePhone', () => ({
 vi.mock('firebase/auth', () => ({ signInWithPhoneNumber: vi.fn(), signOut: vi.fn() }))
 vi.mock('../../../lib/logrocket', () => ({ trackEvent: vi.fn() }))
 
-const auth = { user: null, refresh: vi.fn(), logout: vi.fn() }
+const auth = { user: null, refresh: vi.fn(), continueAuthV2Session: vi.fn(), logout: vi.fn() }
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => auth }))
 
 const NIAT_USER = {
@@ -235,8 +235,9 @@ describe('StudentProfileForm: Complete profile', () => {
       mobile_verification_required: false,
       product_category: 'GENERAL',
     })
-    authV2Api.studentProfileComplete.mockResolvedValue({ access_token: 'new', profile_completed: true })
-    auth.refresh.mockResolvedValue({ ...GENERAL_USER, profile_completed: true })
+    const saved = { ...GENERAL_USER, profile_completed: true, access_token: 'new' }
+    authV2Api.studentProfileComplete.mockResolvedValue(saved)
+    auth.continueAuthV2Session.mockResolvedValue({ ...GENERAL_USER, profile_completed: true })
     // The config still asks for the mobile OTP: the new service has none.
     const user = renderPopup(GENERAL_USER, { mobileOtp: true })
     const mobile = await mobileInput()
@@ -253,6 +254,37 @@ describe('StudentProfileForm: Complete profile', () => {
     })
     expect(authApi.studentProfileStart).not.toHaveBeenCalled()
     expect(authApi.studentProfileComplete).not.toHaveBeenCalled()
+    // The save's new tokens and user carry the session on, straight to home.
+    expect(auth.continueAuthV2Session).toHaveBeenCalledWith(saved)
+    expect(auth.refresh).not.toHaveBeenCalled()
+  })
+
+  it('takes a NIAT student of the new auth service straight home after saving', async () => {
+    session.newService = true
+    authV2Api.studentProfileStart.mockResolvedValue({
+      session_id: 'v2-profile',
+      mobile_verification_required: false,
+      product_category: 'NIAT',
+    })
+    const saved = { ...NIAT_USER, profile_completed: true, access_token: 'new' }
+    authV2Api.studentProfileComplete.mockResolvedValue(saved)
+    auth.continueAuthV2Session.mockResolvedValue({ ...NIAT_USER, profile_completed: true })
+    const user = renderPopup(NIAT_USER)
+    await user.type(await mobileInput(), '6305923644')
+    await pickCampus(user, 'u-hyd')
+    await pickBatch(user, 'b-hyd-25')
+    await user.type(niatIdInput(), 'N25H05F9974')
+    await user.click(completeButton())
+
+    expect(await screen.findByText('Student home')).toBeInTheDocument()
+    expect(authV2Api.studentProfileComplete).toHaveBeenCalledWith({
+      session_id: 'v2-profile',
+      mobile_number: '6305923644',
+      university_id: 'u-hyd',
+      batch_id: 'b-hyd-25',
+      niat_id: 'N25H05F9974',
+    })
+    expect(auth.continueAuthV2Session).toHaveBeenCalledWith(saved)
   })
 
   it('fixes +91 and asks for exactly 10 digits for new auth service users', async () => {
@@ -263,7 +295,7 @@ describe('StudentProfileForm: Complete profile', () => {
       product_category: 'GENERAL',
     })
     authV2Api.studentProfileComplete.mockResolvedValue({ access_token: 'new', profile_completed: true })
-    auth.refresh.mockResolvedValue({ ...GENERAL_USER, profile_completed: true })
+    auth.continueAuthV2Session.mockResolvedValue({ ...GENERAL_USER, profile_completed: true })
     const user = renderPopup(GENERAL_USER)
     const mobile = await mobileInput()
 

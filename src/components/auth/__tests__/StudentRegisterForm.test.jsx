@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import StudentRegisterForm from '../StudentRegisterForm'
 import { authApi } from '../../../api/auth'
+import { authV2Api } from '../../../api/authV2'
 import { productsApi } from '../../../api/products'
 import { clearQueryCache } from '../../../lib/queryCache'
 
@@ -37,8 +38,18 @@ vi.mock('../../../lib/firebasePhone', () => ({
 vi.mock('firebase/auth', () => ({ signInWithPhoneNumber: vi.fn(), signOut: vi.fn() }))
 vi.mock('../../../lib/logrocket', () => ({ trackEvent: vi.fn() }))
 
+vi.mock('../../../api/authV2', () => ({
+  authV2Api: {
+    registerStart: vi.fn(),
+    sendEmailOtp: vi.fn(),
+    verifyEmailOtp: vi.fn(),
+    registerComplete: vi.fn(),
+  },
+}))
+
 const refresh = vi.fn()
-vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ refresh }) }))
+const continueAuthV2Session = vi.fn()
+vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ refresh, continueAuthV2Session }) }))
 
 const PRODUCTS = [
   { id: 'p-niat', name: 'NIAT', category: 'NIAT' },
@@ -61,6 +72,8 @@ function renderWithContainer(props = {}) {
       <Routes>
         <Route path="/register" element={<StudentRegisterForm {...props} />} />
         <Route path="/student" element={<p>Student home</p>} />
+        <Route path="/complete-profile" element={<p>Complete profile page</p>} />
+        <Route path="/login" element={<p>Login page</p>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -371,5 +384,70 @@ describe('StudentRegisterForm: the rest of the form', () => {
     ).toBeInTheDocument()
     expect(screen.queryByText('Verified')).not.toBeInTheDocument()
     expect(createButton()).toBeDisabled()
+  })
+})
+
+describe('StudentRegisterForm: new auth service sign-up', () => {
+  // What /auth-v2/register/complete answers: the login body with the access token.
+  const SIGNED_UP = {
+    user_id: 'u1',
+    email: 'asha@example.com',
+    name: 'Asha Rao',
+    role: 'student',
+    profile_completed: false,
+    access_token: 'abc',
+    csrf_token: 'csrf-v2',
+  }
+
+  beforeEach(() => {
+    authV2Api.registerStart.mockResolvedValue({ session_id: 'v2-sess' })
+    authV2Api.sendEmailOtp.mockResolvedValue({})
+    authV2Api.verifyEmailOtp.mockResolvedValue({ email_verified: true })
+    authV2Api.registerComplete.mockResolvedValue(SIGNED_UP)
+  })
+
+  it('continues signed in, straight to Complete profile, never the login page', async () => {
+    continueAuthV2Session.mockResolvedValue({ role: 'student', profile_completed: false })
+    const { user } = renderWithContainer({ api: authV2Api })
+    await verifyEmail(user)
+    await fillDetails(user, { nxtwave: 'No' })
+    await user.click(createButton())
+
+    expect(await screen.findByText('Complete profile page')).toBeInTheDocument()
+    // The session starts from the sign-up response, as after a login.
+    expect(continueAuthV2Session).toHaveBeenCalledWith(SIGNED_UP)
+    expect(refresh).not.toHaveBeenCalled()
+    expect(screen.queryByText('Login page')).not.toBeInTheDocument()
+  })
+
+  it('goes to the home page when the profile is already complete', async () => {
+    continueAuthV2Session.mockResolvedValue({ role: 'student', profile_completed: true })
+    const { user } = renderWithContainer({ api: authV2Api })
+    await verifyEmail(user)
+    await fillDetails(user, { nxtwave: 'No' })
+    await user.click(createButton())
+
+    expect(await screen.findByText('Student home')).toBeInTheDocument()
+  })
+
+  it('shows the login page only when the new session was refused', async () => {
+    continueAuthV2Session.mockResolvedValue(null)
+    const { user } = renderWithContainer({ api: authV2Api })
+    await verifyEmail(user)
+    await fillDetails(user, { nxtwave: 'No' })
+    await user.click(createButton())
+
+    expect(await screen.findByText('Login page')).toBeInTheDocument()
+  })
+
+  it('leaves the old sign-up as it was', async () => {
+    const user = renderForm()
+    await verifyEmail(user)
+    await fillDetails(user, { nxtwave: 'No' })
+    await user.click(createButton())
+
+    expect(await screen.findByText('Student home')).toBeInTheDocument()
+    expect(refresh).toHaveBeenCalled()
+    expect(continueAuthV2Session).not.toHaveBeenCalled()
   })
 })

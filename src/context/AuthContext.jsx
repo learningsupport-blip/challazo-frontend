@@ -25,6 +25,17 @@ export const AuthContext = createContext(null)
 /** The signed-in user, from the service this session belongs to. */
 const fetchMe = () => (hasAuthV2Session() ? authV2Api.me() : authApi.me())
 
+/** Token and transport fields a sign-up or profile-save response carries next to the user. */
+const SESSION_FIELDS = ['access_token', 'token_type', 'expires_in', 'csrf_token', 'message']
+
+/** The user in a new-service sign-up or profile-save response (login body: user_id, not id). */
+function userFromSessionResponse(data) {
+  const user = { ...data }
+  SESSION_FIELDS.forEach((key) => delete user[key])
+  if (!user.id && user.user_id) user.id = user.user_id
+  return user
+}
+
 /**
  * Provides authentication state. Because the backend uses an HttpOnly cookie,
  * we determine the session by calling /auth/me on mount rather than reading a
@@ -209,6 +220,26 @@ export function AuthProvider({ children }) {
     [refresh, loadAuthServiceFlag],
   )
 
+  /**
+   * Continue on a new-service session that sign-up or a profile save just
+   * started (the client already holds its access token). Reads the user as
+   * after a login; if /auth-v2/me cannot answer while the session is still
+   * there, the user in the response itself is used, so the student goes on to
+   * the next screen instead of the login page. Only a refused session
+   * (refresh failed, so the client cleared it) ends here signed out.
+   */
+  const continueAuthV2Session = useCallback(
+    async (data) => {
+      setSessionExpired(false)
+      const me = await refresh()
+      if (me || !hasAuthV2Session() || !data?.role) return me
+      const fallback = userFromSessionResponse(data)
+      setUser(fallback)
+      return fallback
+    },
+    [refresh],
+  )
+
   const logout = useCallback(async () => {
     try {
       // Whoever signed in through the new service signs out there.
@@ -234,10 +265,21 @@ export function AuthProvider({ children }) {
       authServiceReady,
       refresh,
       login,
+      continueAuthV2Session,
       logout,
       setUser,
     }),
-    [user, loading, sessionExpired, authServiceOn, authServiceReady, refresh, login, logout],
+    [
+      user,
+      loading,
+      sessionExpired,
+      authServiceOn,
+      authServiceReady,
+      refresh,
+      login,
+      continueAuthV2Session,
+      logout,
+    ],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
