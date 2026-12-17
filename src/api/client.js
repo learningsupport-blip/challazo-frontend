@@ -69,13 +69,98 @@ export function getCsrfToken() {
 
 csrfTokenMemory = readSessionCsrf()
 
+/* ------------------------- New auth service session ------------------------ */
+
+/**
+ * The new auth service (reached through the backend at /auth-v2) answers login
+ * and sign-up with an access token in the body, sent as "Authorization:
+ * Bearer"; its refresh token is an httpOnly cookie. The access token stays in
+ * memory only. A marker in localStorage says "this browser signed in through
+ * the new service", so a reload gets a fresh token from /auth-v2/auth/refresh.
+ */
+const AUTH_V2_REFRESH_PATH = '/auth-v2/auth/refresh'
+const AUTH_V2_MARKER_KEY = 'auth_v2_session'
+
+let authV2Token = null
+/** One refresh at a time: a dashboard's requests all 401 together. */
+let authV2RefreshInFlight = null
+
+function readAuthV2Marker() {
+  try {
+    return localStorage.getItem(AUTH_V2_MARKER_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writeAuthV2Marker(on) {
+  try {
+    if (on) localStorage.setItem(AUTH_V2_MARKER_KEY, '1')
+    else localStorage.removeItem(AUTH_V2_MARKER_KEY)
+  } catch {
+    // Blocked storage: the in-memory token still works until a reload.
+  }
+}
+
+/** True when the signed-in session (or the one to restore) is the new service's. */
+export function hasAuthV2Session() {
+  return Boolean(authV2Token) || readAuthV2Marker()
+}
+
+/** Keep the access token from a new-service login, sign-up, refresh or profile save. */
+export function setAuthV2Token(token) {
+  authV2Token = token ? String(token) : null
+  writeAuthV2Marker(Boolean(authV2Token))
+}
+
+export function clearAuthV2Session() {
+  authV2Token = null
+  writeAuthV2Marker(false)
+}
+
+/**
+ * Get a new access token with the refresh cookie. Resolves true when one came
+ * back. A 401 means the refresh token is gone, so the session is cleared; any
+ * other failure (offline, server error) keeps it for the next try.
+ */
+export function refreshAuthV2Session() {
+  if (!authV2RefreshInFlight) {
+    authV2RefreshInFlight = request(AUTH_V2_REFRESH_PATH, { method: 'POST', skipAuthRetry: true })
+      .then((data) => {
+        if (!data?.access_token) {
+          clearAuthV2Session()
+          return false
+        }
+        setAuthV2Token(data.access_token)
+        return true
+      })
+      .catch((err) => {
+        if (err?.status === 401) clearAuthV2Session()
+        return false
+      })
+      .then((ok) => {
+        authV2RefreshInFlight = null
+        return ok
+      })
+  }
+  return authV2RefreshInFlight
+}
+
+/** The Bearer header for a new-service session, unless the caller set one. */
+function addAuthV2Header(headers) {
+  if (!authV2Token) return
+  if (Object.keys(headers).some((name) => name.toLowerCase() === 'authorization')) return
+  headers.Authorization = `Bearer ${authV2Token}`
+}
+
 /* ------------------------------ Session expiry ---------------------------- */
 
 /**
  * Signing out deliberately: the cookie is meant to be gone, so a 401 here is
  * the expected answer rather than a session dying under the user.
  */
-const SIGN_OUT_PATH = '/auth/logout'
+const SIGN_OUT_PATHS = ['/auth/logout', '/auth-v2/auth/logout']
+const isSignOutPath = (path) => SIGN_OUT_PATHS.some((prefix) => path.startsWith(prefix))
 
 const sessionExpiryHandlers = new Set()
 
@@ -195,6 +280,8 @@ async function parseBody(res) {
  * @param {object} [options.headers]
  * @param {AbortSignal} [options.signal]
  * @param {boolean} [options.anonymous]  Public route: no cookie, no CSRF header, no session-expiry signal.
+ * @param {boolean} [options.skipAuthRetry]  A 401 here is an answer, not an expired session: no
+ *   new-service refresh and no session-expiry signal (login, sign-up, refresh itself).
  */
 export async function request(path, options = {}) {
   const {
@@ -204,11 +291,14 @@ export async function request(path, options = {}) {
     headers = {},
     signal,
     isCsrfRetry = false,
+    isAuthRetry = false,
     anonymous = false,
+    skipAuthRetry = false,
   } = options
   const normalizedMethod = method.toUpperCase()
 
   const finalHeaders = { ...headers }
+  if (!anonymous) addAuthV2Header(finalHeaders)
   let csrfHeaderSetByClient = false
   let payload
 
@@ -262,11 +352,24 @@ export async function request(path, options = {}) {
   const data = await parseBody(res)
 
   if (!res.ok) {
+    // A new-service access token is short-lived: get a fresh one with the
+    // refresh cookie and replay once. Only a failed refresh means signed out.
+    if (
+      res.status === 401 &&
+      !anonymous &&
+      !skipAuthRetry &&
+      !isAuthRetry &&
+      hasAuthV2Session() &&
+      (await refreshAuthV2Session())
+    ) {
+      return request(path, { ...options, isAuthRetry: true })
+    }
+
     // 401 is the only shape an expired cookie ever takes — whether the backend
     // says "Not authenticated" (cookie gone) or "ID token has expired" (cookie
     // present, JWT stale). 403 is deliberately excluded: that is a CSRF or a
     // role check, and neither means the session is dead.
-    if (res.status === 401 && !anonymous && !path.startsWith(SIGN_OUT_PATH)) {
+    if (res.status === 401 && !anonymous && !skipAuthRetry && !isSignOutPath(path)) {
       notifySessionExpired(path)
     }
 
@@ -336,9 +439,11 @@ function filenameFromDisposition(header) {
  * @returns {Promise<string>} the filename the download was saved under
  */
 export async function download(path, { fallbackName = 'download', signal } = {}) {
+  const headers = {}
+  addAuthV2Header(headers)
   let res
   try {
-    res = await fetch(`${BASE_URL}${path}`, { method: 'GET', credentials: 'include', signal })
+    res = await fetch(`${BASE_URL}${path}`, { method: 'GET', headers, credentials: 'include', signal })
   } catch (err) {
     if (err.name === 'AbortError') throw err
     throw new ApiError(
