@@ -144,6 +144,15 @@ export const adminApi = {
   updateAuthServiceSetting: (payload, options) =>
     api.put('/super-admin/settings/auth-service', payload, options),
 
+  /**
+   * Super Admin: send every product, university and batch to the auth service.
+   * Answers `{ message, products, universities, batches }` (counts sent).
+   * 400 AUTH_SERVICE_NOT_CONFIGURED when the server has no auth service URL,
+   * 502 AUTH_SERVICE_SYNC_FAILED when the auth service refuses or is down.
+   */
+  syncAuthServiceCatalog: (options) =>
+    api.post('/admin/auth-service/sync-catalog', undefined, options),
+
   /** Wipe wipeable collections after Profile Password + confirm phrase. */
   resetDatabase: (payload, options) =>
     api.post('/super-admin/settings/reset-database', payload, options),
