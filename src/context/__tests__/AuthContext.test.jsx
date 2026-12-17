@@ -14,7 +14,7 @@ import {
 // Every API module is mocked: no test reaches a backend.
 vi.mock('../../api/auth', () => ({
   authApi: {
-    registrationConfig: vi.fn(),
+    authMode: vi.fn(),
     me: vi.fn(),
     csrf: vi.fn(),
     login: vi.fn(),
@@ -52,7 +52,7 @@ function Probe() {
 }
 
 async function renderProvider({ useAuthService }) {
-  authApi.registrationConfig.mockResolvedValue({ use_auth_service: useAuthService })
+  authApi.authMode.mockResolvedValue({ use_auth_service: useAuthService })
   render(
     <AuthProvider>
       <Probe />
@@ -88,7 +88,7 @@ describe('Auth context: switch off', () => {
   })
 
   it('stays off when the flag cannot be read', async () => {
-    authApi.registrationConfig.mockRejectedValue(apiError(500))
+    authApi.authMode.mockRejectedValue(apiError(500))
     render(
       <AuthProvider>
         <Probe />
@@ -96,6 +96,13 @@ describe('Auth context: switch off', () => {
     )
     await waitFor(() => expect(ctx.authServiceReady).toBe(true))
     expect(ctx.authServiceOn).toBe(false)
+  })
+
+  it('reads the switch from /auth-mode', async () => {
+    await renderProvider({ useAuthService: true })
+    await waitFor(() => expect(ctx.authServiceReady).toBe(true))
+    expect(authApi.authMode).toHaveBeenCalledTimes(1)
+    expect(ctx.authServiceOn).toBe(true)
   })
 })
 

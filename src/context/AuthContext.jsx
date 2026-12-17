@@ -39,8 +39,8 @@ export function AuthProvider({ children }) {
   const [sessionExpired, setSessionExpired] = useState(false)
 
   // Super Admin's "Use new auth service" switch, read once from the public
-  // registration config. Off until known, and off when it cannot be read:
-  // then sign-up and login work exactly as before.
+  // /auth-mode. Off until known, and off when it cannot be read: then sign-up
+  // and login work exactly as before.
   const [authServiceOn, setAuthServiceOn] = useState(false)
   const [authServiceReady, setAuthServiceReady] = useState(false)
   const authServiceFlagRef = useRef(null)
@@ -48,9 +48,9 @@ export function AuthProvider({ children }) {
   const loadAuthServiceFlag = useCallback(() => {
     if (!authServiceFlagRef.current) {
       authServiceFlagRef.current = authApi
-        .registrationConfig()
+        .authMode()
         .then(
-          (config) => config?.use_auth_service === true,
+          (mode) => mode?.use_auth_service === true,
           () => false,
         )
         .then((on) => {
