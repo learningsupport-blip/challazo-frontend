@@ -133,6 +133,17 @@ export const adminApi = {
   updateEvaluationRouting: (payload, options) =>
     api.put('/super-admin/settings/evaluation-routing', payload, options),
 
+  /**
+   * Super Admin: `{ use_auth_service }`. On, sign-up and login go to the new
+   * auth service (through /auth-v2); off, they work as before. The public
+   * /auth/registration-config repeats the value for the sign-up and login pages.
+   */
+  getAuthServiceSetting: (options) => api.get('/super-admin/settings/auth-service', options),
+
+  /** `{ use_auth_service: boolean }`. Same shape back as the GET. */
+  updateAuthServiceSetting: (payload, options) =>
+    api.put('/super-admin/settings/auth-service', payload, options),
+
   /** Wipe wipeable collections after Profile Password + confirm phrase. */
   resetDatabase: (payload, options) =>
     api.post('/super-admin/settings/reset-database', payload, options),
