@@ -54,12 +54,12 @@ function renderForm() {
   return renderWithContainer().user
 }
 
-function renderWithContainer() {
+function renderWithContainer(props = {}) {
   const user = userEvent.setup()
   const result = render(
     <MemoryRouter initialEntries={['/register']}>
       <Routes>
-        <Route path="/register" element={<StudentRegisterForm />} />
+        <Route path="/register" element={<StudentRegisterForm {...props} />} />
         <Route path="/student" element={<p>Student home</p>} />
       </Routes>
     </MemoryRouter>,
@@ -324,6 +324,37 @@ describe('StudentRegisterForm: the rest of the form', () => {
         'That email is already registered. Sign in instead.',
       ),
     ).toBeInTheDocument()
+  })
+
+  it('sends every sign-up call to the api it is given (the new auth service)', async () => {
+    const newService = {
+      registerStart: vi.fn().mockResolvedValue({ session_id: 'v2-sess' }),
+      sendEmailOtp: vi.fn().mockResolvedValue({}),
+      verifyEmailOtp: vi.fn().mockResolvedValue({}),
+      registerComplete: vi.fn().mockResolvedValue({ access_token: 'abc' }),
+    }
+    const { user } = renderWithContainer({ api: newService })
+    await verifyEmail(user)
+    await fillDetails(user, { nxtwave: 'No' })
+    await user.click(createButton())
+
+    await screen.findByText('Student home')
+    expect(newService.registerStart).toHaveBeenCalledWith({ email: 'asha@example.com' })
+    expect(newService.sendEmailOtp).toHaveBeenCalledWith({
+      session_id: 'v2-sess',
+      email: 'asha@example.com',
+    })
+    expect(newService.verifyEmailOtp).toHaveBeenCalledWith({ session_id: 'v2-sess', code: '123456' })
+    expect(newService.registerComplete.mock.calls[0][0]).toMatchObject({
+      session_id: 'v2-sess',
+      email: 'asha@example.com',
+      is_nxtwave_student: false,
+    })
+    expect(refresh).toHaveBeenCalled()
+    expect(authApi.registerStart).not.toHaveBeenCalled()
+    expect(authApi.sendEmailOtp).not.toHaveBeenCalled()
+    expect(authApi.verifyEmailOtp).not.toHaveBeenCalled()
+    expect(authApi.registerComplete).not.toHaveBeenCalled()
   })
 
   it('asks for the email to be verified again when the backend says NOT_VERIFIED', async () => {

@@ -59,8 +59,11 @@ const signupErrorMessage = (err, fallback) =>
  * when the answer is Yes, and a password. The mobile number, campus, batch and
  * NIAT ID are asked on first login at /complete-profile, which the Layout
  * redirect sends the new account to (`profile_completed: false`).
+ *
+ * `api` is where the sign-up calls go: authApi, or authV2Api while Super
+ * Admin's "Use new auth service" is on. The form looks the same either way.
  */
-export default function StudentRegisterForm() {
+export default function StudentRegisterForm({ api: authClient = authApi }) {
   const navigate = useNavigate()
   const { refresh } = useAuth()
   const [form, setForm] = useState(INITIAL)
@@ -88,6 +91,7 @@ export default function StudentRegisterForm() {
 
   // Email only: no mobile is asked at sign-up, so the phone channel is off.
   const verification = useRegistrationVerification({
+    api: authClient,
     emailRequired: true,
     phoneRequired: false,
     email: form.email,
@@ -145,7 +149,7 @@ export default function StudentRegisterForm() {
     setSubmitError('')
     try {
       // The session the email OTP was verified on (the backend requires it).
-      const data = await authApi.registerComplete({
+      const data = await authClient.registerComplete({
         session_id: verification.getSessionId(),
         first_name: form.first_name.trim(),
         last_name: form.last_name.trim(),

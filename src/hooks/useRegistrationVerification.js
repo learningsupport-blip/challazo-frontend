@@ -71,8 +71,11 @@ const RESEND_WINDOW = 60
  * @param {Function} [options.onFieldError]          (field, message) => void for field-level failures.
  * @param {Function} [options.isEmailValid]          Overrides the accepted email shape.
  * @param {string}   [options.invalidEmailMessage]   Shown when `isEmailValid` rejects the value.
+ * @param {object}   [options.api]                   Where the session and OTP calls go: authApi, or
+ *   authV2Api while the new auth service is on.
  */
 export function useRegistrationVerification({
+  api: authClient = authApi,
   emailRequired = true,
   phoneRequired = true,
   startSession,
@@ -221,7 +224,7 @@ export function useRegistrationVerification({
       email: nextEmail,
       mobile,
     })
-    const { session_id: nextId } = await authApi.registerStart(payload)
+    const { session_id: nextId } = await authClient.registerStart(payload)
     sessionIdRef.current = nextId
     setSessionId(nextId)
     if (nextEmail) setSessionEmail(nextEmail)
@@ -328,7 +331,7 @@ export function useRegistrationVerification({
     setEmailState(SENDING)
     try {
       const id = await ensureEmailSession()
-      await authApi.sendEmailOtp({ session_id: id, email })
+      await authClient.sendEmailOtp({ session_id: id, email })
       setEmailState(AWAITING)
       setEmailCooldown(RESEND_WINDOW)
     } catch (err) {
@@ -359,7 +362,7 @@ export function useRegistrationVerification({
     setEmailError('')
     setEmailState(VERIFYING)
     try {
-      await authApi.verifyEmailOtp({ session_id: getSessionId(), code: emailCode })
+      await authClient.verifyEmailOtp({ session_id: getSessionId(), code: emailCode })
       setEmailState(VERIFIED)
     } catch (err) {
       const code = authErrorCode(err)
@@ -441,7 +444,7 @@ export function useRegistrationVerification({
       }
       const credential = await confirmation.confirm(phoneCode)
       const firebaseIdToken = await credential.user.getIdToken()
-      await authApi.verifyPhoneToken({
+      await authClient.verifyPhoneToken({
         session_id: getSessionId(),
         firebase_id_token: firebaseIdToken,
         mobile_number: phoneE164,

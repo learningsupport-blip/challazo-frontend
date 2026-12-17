@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import StudentProfileForm from '../StudentProfileForm'
 import { authApi } from '../../../api/auth'
+import { authV2Api } from '../../../api/authV2'
 import { batchesApi, universitiesApi } from '../../../api/universities'
 import { clearQueryCache } from '../../../lib/queryCache'
 
@@ -27,7 +28,15 @@ vi.mock('../../../api/universities', () => ({
   universitiesApi: { list: vi.fn() },
   batchesApi: { list: vi.fn() },
 }))
-vi.mock('../../../api/client', () => ({ api: {}, setCsrfToken: vi.fn() }))
+vi.mock('../../../api/authV2', () => ({
+  authV2Api: { studentProfileStart: vi.fn(), studentProfileComplete: vi.fn() },
+}))
+const session = { newService: false }
+vi.mock('../../../api/client', () => ({
+  api: {},
+  setCsrfToken: vi.fn(),
+  hasAuthV2Session: () => session.newService,
+}))
 vi.mock('../../../lib/firebase', () => ({ getFirebaseAuth: vi.fn(() => ({})) }))
 vi.mock('../../../lib/firebasePhone', () => ({
   RECAPTCHA_CONTAINER_ID: 'recaptcha-container',
@@ -114,6 +123,7 @@ async function pickBatch(user, id) {
 beforeEach(() => {
   vi.clearAllMocks()
   clearQueryCache()
+  session.newService = false
   universitiesApi.list.mockResolvedValue(CAMPUSES)
   batchesApi.list.mockImplementation(async (universityId) => BATCHES[universityId] || [])
   authApi.studentProfileComplete.mockResolvedValue({ ...NIAT_USER, profile_completed: true })
@@ -215,6 +225,33 @@ describe('StudentProfileForm: Complete profile', () => {
       mobile_number: '+919876543210',
     })
     expect(await screen.findByText('Student home')).toBeInTheDocument()
+  })
+
+  it('saves through the new auth service, with no mobile OTP, for its users', async () => {
+    session.newService = true
+    authV2Api.studentProfileStart.mockResolvedValue({
+      session_id: 'v2-profile',
+      mobile_number: '+919876543210',
+      mobile_verification_required: false,
+      product_category: 'GENERAL',
+    })
+    authV2Api.studentProfileComplete.mockResolvedValue({ access_token: 'new', profile_completed: true })
+    auth.refresh.mockResolvedValue({ ...GENERAL_USER, profile_completed: true })
+    // The config still asks for the mobile OTP: the new service has none.
+    const user = renderPopup(GENERAL_USER, { mobileOtp: true })
+    const mobile = await mobileInput()
+    expect(screen.queryByRole('button', { name: 'Send OTP' })).not.toBeInTheDocument()
+    await user.type(mobile, '9876543210')
+    await user.click(completeButton())
+
+    await screen.findByText('Student home')
+    expect(authV2Api.studentProfileStart).toHaveBeenCalledWith({ mobile_number: '+919876543210' })
+    expect(authV2Api.studentProfileComplete).toHaveBeenCalledWith({
+      session_id: 'v2-profile',
+      mobile_number: '+919876543210',
+    })
+    expect(authApi.studentProfileStart).not.toHaveBeenCalled()
+    expect(authApi.studentProfileComplete).not.toHaveBeenCalled()
   })
 
   it('shows MOBILE_TAKEN under the mobile field when sending the OTP', async () => {

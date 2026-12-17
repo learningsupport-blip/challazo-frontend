@@ -9,6 +9,8 @@ import { LoadingBlock } from '../ui/Spinner'
 import { MONO } from '../drop/theme'
 import { useDropSurface } from '../drop/useDropSurface'
 import { authApi } from '../../api/auth'
+import { authV2Api } from '../../api/authV2'
+import { hasAuthV2Session } from '../../api/client'
 import { AUTH_ERROR, authErrorCode, authErrorField, authErrorMessage } from '../../api/authErrors'
 import { PRODUCT_CATEGORIES } from '../../api/products'
 import { batchesApi, universitiesApi } from '../../api/universities'
@@ -72,9 +74,19 @@ const isNiatCampus = (campus) => (campus?.college_type || COLLEGE_TYPES.NIAT) ==
  */
 export default function StudentProfileForm() {
   const { ready, phoneRequired } = useRegistrationConfig(VERIFICATION_GROUPS.STUDENT)
+  // Someone who signed up through the new auth service saves the profile
+  // there too. It has no mobile OTP, so that step is off for them.
+  const isNewService = hasAuthV2Session()
   return (
     <ProfileDialog>
-      {ready ? <StudentProfileFields configPhoneRequired={phoneRequired} /> : <LoadingBlock label="Loading…" />}
+      {ready ? (
+        <StudentProfileFields
+          api={isNewService ? authV2Api : authApi}
+          configPhoneRequired={isNewService ? false : phoneRequired}
+        />
+      ) : (
+        <LoadingBlock label="Loading…" />
+      )}
     </ProfileDialog>
   )
 }
@@ -115,7 +127,7 @@ function ProfileDialog({ children }) {
   )
 }
 
-function StudentProfileFields({ configPhoneRequired }) {
+function StudentProfileFields({ api: authClient = authApi, configPhoneRequired }) {
   const navigate = useNavigate()
   const { user, refresh } = useAuth()
   const [form, setForm] = useState({
@@ -140,7 +152,7 @@ function StudentProfileFields({ configPhoneRequired }) {
     emailRequired: false,
     phoneRequired,
     startSession: async ({ mobile }) => {
-      const data = await authApi.studentProfileStart({ mobile_number: mobile })
+      const data = await authClient.studentProfileStart({ mobile_number: mobile })
       if (typeof data?.mobile_verification_required === 'boolean') {
         setServerOtp(data.mobile_verification_required)
       }
@@ -241,7 +253,7 @@ function StudentProfileFields({ configPhoneRequired }) {
     setSubmitError('')
     try {
       const sessionId = await verification.ensureFullSession()
-      await authApi.studentProfileComplete({
+      await authClient.studentProfileComplete({
         session_id: sessionId,
         mobile_number: verification.phoneE164,
         ...(isNiat
