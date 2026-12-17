@@ -11,6 +11,7 @@ import Modal from '../../components/ui/Modal'
 import { LoadingBlock } from '../../components/ui/Spinner'
 import { useAdminPath } from '../../hooks/useAdminPath'
 import ApplicationConfigPanel from '../../components/admin/ApplicationConfigPanel'
+import AuthServicePanel from '../../components/admin/AuthServicePanel'
 import DeleteHackathonPanel from '../../components/admin/DeleteHackathonPanel'
 import EvaluationRoutingPanel from '../../components/admin/EvaluationRoutingPanel'
 
@@ -496,6 +497,7 @@ export default function ApplicationSettingsPage() {
           </Card>
 
           <ApplicationConfigPanel />
+          <AuthServicePanel />
           <EvaluationRoutingPanel />
         </div>
 

@@ -22,6 +22,8 @@ function appRelease(env) {
 
 const proxyPrefixes = [
   '/health',
+  // New auth service, forwarded by the backend. Listed before /auth for clarity.
+  '/auth-v2',
   '/auth',
   '/super-admin',
   '/admin',

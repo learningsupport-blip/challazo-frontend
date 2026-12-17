@@ -88,6 +88,12 @@ export const authApi = {
   registrationConfig: (options) => api.get('/auth/registration-config', options),
 
   /**
+   * Public: `{ use_auth_service }`, Super Admin's "Use new auth service". True
+   * sends sign-up and login to /auth-v2; otherwise they stay on /auth.
+   */
+  authMode: (options) => api.get('/auth-mode', options),
+
+  /**
    * Signed in, verification due (see `verification_due` on /auth/me): opens a
    * session for the account's own email and mobile. Answers with session_id,
    * email, mobile_number, email_required and mobile_required.
