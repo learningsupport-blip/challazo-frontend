@@ -180,6 +180,7 @@ describe('shouldUseOldLogin', () => {
     ['auth service unavailable', { code: 'AUTH_SERVICE_UNAVAILABLE', status: 502 }, true],
     ['auth service disabled', { code: 'AUTH_SERVICE_DISABLED', status: 503 }, true],
     ['auth service timeout', { code: 'AUTH_SERVICE_TIMEOUT', status: 504 }, true],
+    ['not a student account', { code: 'AUTH_SERVICE_STUDENTS_ONLY', status: 403 }, true],
     ['account disabled', { code: 'ACCOUNT_DISABLED', status: 403 }, false],
     ['evaluator pending', { code: 'EVALUATOR_PENDING', status: 403 }, false],
     ['bad request', { status: 422 }, false],

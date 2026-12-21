@@ -120,6 +120,7 @@ describe('Auth context: switch off', () => {
     [503, 'AUTH_SERVICE_DISABLED'],
     [504, 'AUTH_SERVICE_TIMEOUT'],
     [401, 'INVALID_CREDENTIALS'],
+    [403, 'AUTH_SERVICE_STUDENTS_ONLY'],
   ])('shows the original error when the new service also fails (%s %s)', async (status, code) => {
     await renderProvider({ useAuthService: false })
     const original = oldInvalid()
@@ -175,6 +176,21 @@ describe('Auth context: switch on', () => {
     expect(authApi.login).not.toHaveBeenCalled()
     expect(authV2Api.me).toHaveBeenCalled()
     expect(screen.getByText(STUDENT.email)).toBeInTheDocument()
+  })
+
+  it('signs in with the Firebase account when the new service says students only', async () => {
+    // Same email and password in both: the Super Admin's Firebase account wins.
+    await renderProvider({ useAuthService: true })
+    authV2Api.login.mockRejectedValue(apiError(403, 'AUTH_SERVICE_STUDENTS_ONLY'))
+    authApi.me.mockResolvedValue(ADMIN)
+
+    await act(() => ctx.login({ email: ADMIN.email, password: 'secret1' }))
+
+    expect(authV2Api.login).toHaveBeenCalledTimes(1)
+    expect(authApi.login).toHaveBeenCalledWith({ email: ADMIN.email, password: 'secret1' })
+    expect(hasAuthV2Session()).toBe(false)
+    expect(authApi.me).toHaveBeenCalled()
+    expect(screen.getByText(ADMIN.email)).toBeInTheDocument()
   })
 
   it('falls back to the existing login on invalid credentials', async () => {
