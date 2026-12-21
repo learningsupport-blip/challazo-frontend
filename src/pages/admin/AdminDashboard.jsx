@@ -106,13 +106,18 @@ export default function AdminDashboard() {
     reload: reloadHackathons,
   } = useAsync((opts) => hackathonsApi.list(opts), { key: queryKeys.hackathons, staleTime: 60_000 })
 
-  const firstLoad = loading && !data
-  const usersOk = firstLoad || Number.isInteger(data?.total_users)
-  const evaluatorsOk = firstLoad || Number.isInteger(data?.evaluator_count)
-  const pendingOk = firstLoad || Number.isInteger(data?.pending_count)
+  // The counts may be missing: the request failed, or it answered with nothing.
+  // Never read a field from them then; the counts that need them are hidden.
+  const overview = data || null
+  const firstLoad = loading && !overview
+  const overviewError =
+    error || (!loading && !overview ? new Error('The overview came back empty.') : null)
+  const usersOk = firstLoad || Number.isInteger(overview?.total_users)
+  const evaluatorsOk = firstLoad || Number.isInteger(overview?.evaluator_count)
+  const pendingOk = firstLoad || Number.isInteger(overview?.pending_count)
   const hackathonsOk = !hackathonsError
 
-  const pending = data?.pending_evaluators || []
+  const pending = overview?.pending_evaluators || []
   const hackathons = useMemo(
     () =>
       [...(hackathonData || [])].sort((a, b) =>
@@ -122,18 +127,28 @@ export default function AdminDashboard() {
   )
 
   const stats = [
-    { show: usersOk, icon: 'users', value: firstLoad ? '—' : data.total_users, label: 'Total users' },
-    { show: usersOk, icon: 'user', value: firstLoad ? '—' : data.student_count, label: 'Students' },
+    {
+      show: usersOk,
+      icon: 'users',
+      value: firstLoad ? '—' : overview?.total_users,
+      label: 'Total users',
+    },
+    {
+      show: usersOk,
+      icon: 'user',
+      value: firstLoad ? '—' : overview?.student_count,
+      label: 'Students',
+    },
     {
       show: evaluatorsOk,
       icon: 'shield',
-      value: firstLoad ? '—' : data.evaluator_count,
+      value: firstLoad ? '—' : overview?.evaluator_count,
       label: 'Evaluators',
     },
     {
       show: pendingOk,
       icon: 'clock',
-      value: firstLoad ? '—' : data.pending_count,
+      value: firstLoad ? '—' : overview?.pending_count,
       label: 'Pending approvals',
     },
     {
@@ -147,11 +162,11 @@ export default function AdminDashboard() {
 
   return (
     <div className={`${WRAP_APP} py-6 md:py-8`}>
-      {error && (
+      {overviewError && (
         <div className="mb-4">
           <Alert variant="danger" title="Unable to load overview">
             <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-center">
-              <span>{error.message}</span>
+              <span>{overviewError.message}</span>
               <button
                 type="button"
                 className={`${BTN_GHOST} min-h-10 w-fit px-3.5 text-[13px]`}
