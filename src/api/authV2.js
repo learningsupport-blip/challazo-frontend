@@ -60,15 +60,19 @@ export const authV2Api = {
 }
 
 /**
- * Codes that send a failed new-service login to the existing login. The last
- * three come from the backend's /auth-v2 forwarder: the service is down (502),
- * not set up (503) or too slow (504).
+ * Codes that send a failed new-service login to the existing login. The rest
+ * come from the backend's /auth-v2 forwarder: the service is down (502), not
+ * set up (503) or too slow (504), or the account is not a student (403
+ * AUTH_SERVICE_STUDENTS_ONLY). That last one is treated as a wrong password:
+ * the same email and password can also be a Firebase account (the Super Admin,
+ * for one), and the Firebase account wins.
  */
 const OLD_LOGIN_CODES = [
   'INVALID_CREDENTIALS',
   'AUTH_SERVICE_UNAVAILABLE',
   'AUTH_SERVICE_DISABLED',
   'AUTH_SERVICE_TIMEOUT',
+  'AUTH_SERVICE_STUDENTS_ONLY',
 ]
 
 /**
