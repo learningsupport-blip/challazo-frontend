@@ -257,16 +257,17 @@ export function AuthProvider({ children }) {
       if (me === USE_OLD_LOGIN) {
         clearAuthV2Session()
         me = await authApi.login(credentials).then(() => refresh(), async (oldErr) => {
+          // 404 ACCOUNT_NOT_FOUND is the backend's answer for a user whose
+          // account lives in the auth service; it reads as a wrong email or
+          // password, like a 401.
+          const notHere = oldErr?.status === 401 || oldErr?.code === AUTH_ERROR.ACCOUNT_NOT_FOUND
+          const shown = notHere && oldErr.status !== 401 ? invalidCredentials() : oldErr
           // Switch on: the new service was already tried, so this is final.
           // Switch off: someone who signed up through the new service is not
-          // in the existing login, so a wrong email or password (401) is tried
-          // there too, and so is 404 ACCOUNT_NOT_FOUND (the backend's answer
-          // for a user whose account lives in the auth service). If that fails
+          // in the existing login, so it is tried there too. If that fails
           // too (wrong password, service down, or an account not linked yet),
           // "Invalid email or password" is shown.
-          const notHere = oldErr?.status === 401 || oldErr?.code === AUTH_ERROR.ACCOUNT_NOT_FOUND
-          if (switchOn || !notHere) throw oldErr
-          const shown = oldErr.status === 401 ? oldErr : invalidCredentials()
+          if (switchOn || !notHere) throw shown
           await authV2Api.login(credentials).catch((newErr) => {
             throw shouldUseOldLogin(newErr) ? shown : withLoginMessage(newErr)
           })

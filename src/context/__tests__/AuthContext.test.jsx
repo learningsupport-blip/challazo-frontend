@@ -264,6 +264,22 @@ describe('Auth context: switch on', () => {
     )
   })
 
+  it('shows "Invalid email or password", not "No account found", for a wrong password', async () => {
+    // The auth service has the account and refuses the password; the existing
+    // login then answers 404 ACCOUNT_NOT_FOUND because the account lives there.
+    await renderProvider({ useAuthService: true })
+    authV2Api.login.mockRejectedValue(apiError(401, 'INVALID_CREDENTIALS'))
+    authApi.login.mockRejectedValue(apiError(404, 'ACCOUNT_NOT_FOUND'))
+
+    await expect(ctx.login({ email: STUDENT.email, password: 'wrong1' })).rejects.toMatchObject({
+      status: 401,
+      message: 'Invalid email or password',
+    })
+    expect(authV2Api.login).toHaveBeenCalledTimes(1)
+    expect(authApi.login).toHaveBeenCalledTimes(1)
+    expect(hasAuthV2Session()).toBe(false)
+  })
+
   it('continues a sign-up session: reads the user from /auth-v2/me', async () => {
     await renderProvider({ useAuthService: true })
     authV2Api.me.mockResolvedValue({ ...STUDENT, profile_completed: false })
