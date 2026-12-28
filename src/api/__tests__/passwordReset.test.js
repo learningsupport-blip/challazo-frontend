@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { RESET_SERVICE, startPasswordReset } from '../passwordReset'
+import {
+  RESET_SERVICE,
+  newServiceResetMessage,
+  resetErrorMessage,
+  startPasswordReset,
+} from '../passwordReset'
 import { authApi } from '../auth'
 import { authV2Api } from '../authV2'
 
@@ -8,17 +13,17 @@ vi.mock('../auth', () => ({ authApi: { forgotPasswordStart: vi.fn() } }))
 vi.mock('../authV2', () => ({ authV2Api: { forgotPasswordStart: vi.fn() } }))
 
 /** A rejected API call shaped like ApiError. */
-function apiError(status, code) {
-  return Object.assign(new Error(code || `Request failed (${status})`), {
+function apiError(status, code, message = code) {
+  return Object.assign(new Error(message || `Request failed (${status})`), {
     status,
     code,
-    data: { detail: code ? { code, message: code } : 'error' },
+    data: { detail: code ? { code, message } : 'error' },
   })
 }
 
 const EMAIL = 'asha@example.com'
 const OLD_STARTED = { session_id: 'old-1', mobile_number: '+919876543210', mobile_last4: '3210' }
-const NEW_STARTED = { session_id: 'new-1' }
+const NEW_STARTED = { session_id: 'new-1', message: 'Verification code sent to your email' }
 const notFound = () => apiError(404, 'ACCOUNT_NOT_FOUND')
 
 beforeEach(() => {
@@ -61,11 +66,16 @@ describe('startPasswordReset: switch on', () => {
     await expect(startPasswordReset(EMAIL, { authServiceOn: true })).rejects.toBe(original)
   })
 
-  it('shows any other new-service error as it is', async () => {
-    const limited = apiError(429, 'RATE_LIMITED')
-    authV2Api.forgotPasswordStart.mockRejectedValue(limited)
+  it.each([
+    ['403 ACCOUNT_DISABLED', () => apiError(403, 'ACCOUNT_DISABLED')],
+    ['429 RESEND_COOLDOWN', () => apiError(429, 'RESEND_COOLDOWN')],
+    ['429 RATE_LIMITED', () => apiError(429, 'RATE_LIMITED')],
+  ])('shows %s from the new service, with no fallback', async (_label, make) => {
+    const err = make()
+    authV2Api.forgotPasswordStart.mockRejectedValue(err)
 
-    await expect(startPasswordReset(EMAIL, { authServiceOn: true })).rejects.toBe(limited)
+    await expect(startPasswordReset(EMAIL, { authServiceOn: true })).rejects.toBe(err)
+    expect(err.resetService).toBe(RESET_SERVICE.NEW)
     expect(authApi.forgotPasswordStart).not.toHaveBeenCalled()
   })
 })
@@ -107,11 +117,51 @@ describe('startPasswordReset: switch off', () => {
     await expect(startPasswordReset(EMAIL, { authServiceOn: false })).rejects.toBe(original)
   })
 
+  it.each([
+    ['403 ACCOUNT_DISABLED', () => apiError(403, 'ACCOUNT_DISABLED')],
+    ['429 RATE_LIMITED', () => apiError(429, 'RATE_LIMITED')],
+  ])('shows %s from the new service for an account only it has', async (_label, make) => {
+    const err = make()
+    authApi.forgotPasswordStart.mockRejectedValue(notFound())
+    authV2Api.forgotPasswordStart.mockRejectedValue(err)
+
+    await expect(startPasswordReset(EMAIL, { authServiceOn: false })).rejects.toBe(err)
+  })
+
   it('does not try the new service for other existing-reset errors', async () => {
     const noPhone = apiError(400, 'PHONE_NOT_ON_FILE')
     authApi.forgotPasswordStart.mockRejectedValue(noPhone)
 
     await expect(startPasswordReset(EMAIL, { authServiceOn: false })).rejects.toBe(noPhone)
     expect(authV2Api.forgotPasswordStart).not.toHaveBeenCalled()
+  })
+})
+
+describe('reset error messages', () => {
+  const fromNew = (err) => Object.assign(err, { resetService: RESET_SERVICE.NEW })
+
+  it('words the new service limits and a disabled account', () => {
+    expect(
+      newServiceResetMessage(
+        apiError(429, 'RESEND_COOLDOWN', 'Wait 42 seconds before requesting another code'),
+      ),
+    ).toBe('A code was sent to this email less than a minute ago. Wait 42 seconds and try again.')
+    expect(newServiceResetMessage(apiError(429, 'RATE_LIMITED'))).toBe(
+      'Too many codes for this email. You can ask for 5 codes an hour, so try again later.',
+    )
+    expect(newServiceResetMessage(apiError(403, 'ACCOUNT_DISABLED'))).toBe(
+      'This account is disabled, so its password cannot be reset. Contact support.',
+    )
+    expect(newServiceResetMessage(apiError(403, 'NOT_VERIFIED'))).toBe(
+      'Verify your email before setting a new password.',
+    )
+  })
+
+  it('keeps the existing reset wording for its own errors', () => {
+    const cooldown = apiError(429, 'RESEND_COOLDOWN', 'Wait 42 seconds before requesting another code')
+    expect(resetErrorMessage(cooldown)).toBe(
+      'A code was sent a moment ago. Wait for the timer before requesting another.',
+    )
+    expect(resetErrorMessage(fromNew(apiError(429, 'RATE_LIMITED')))).toMatch(/5 codes an hour/)
   })
 })

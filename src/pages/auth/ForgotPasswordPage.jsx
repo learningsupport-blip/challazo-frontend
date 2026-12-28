@@ -9,13 +9,17 @@ import Icon from '../../components/ui/Icon'
 import Input from '../../components/ui/Input'
 import { authApi } from '../../api/auth'
 import { authV2Api } from '../../api/authV2'
-import { RESET_SERVICE, startPasswordReset } from '../../api/passwordReset'
+import {
+  RESET_SERVICE,
+  newServiceResetMessage,
+  resetErrorMessage,
+  startPasswordReset,
+} from '../../api/passwordReset'
 import {
   AUTH_ERROR,
   authErrorCode,
   isDeadSessionError,
   passwordResetErrorMessage,
-  resendCooldownSeconds,
 } from '../../api/authErrors'
 import { clearCsrfToken } from '../../api/client'
 import { useAuth } from '../../hooks/useAuth'
@@ -152,27 +156,6 @@ export default function ForgotPasswordPage() {
 
   /* ------------------------------ 1. email ------------------------------ */
 
-  /**
-   * Send the first email code for a new-service reset. Called with the fresh
-   * session id (the hook only sees it after the next render). A send that
-   * fails still moves on: the email row offers Verify to send it again.
-   */
-  const sendNewServiceCode = async (sessionId, email) => {
-    try {
-      await authV2Api.sendEmailOtp({ session_id: sessionId, email })
-      verification.adoptEmailCode()
-    } catch (err) {
-      if (authErrorCode(err) === AUTH_ERROR.RESEND_COOLDOWN) {
-        // A code is already on its way: keep the entry box open.
-        verification.adoptEmailCode(resendCooldownSeconds(err))
-        return
-      }
-      setSubmitError(
-        passwordResetErrorMessage(err, 'Could not send the code. Press Verify to try again.'),
-      )
-    }
-  }
-
   const handleStart = async (event) => {
     event.preventDefault()
     const validation = validateForgotPasswordForm(form)
@@ -182,24 +165,18 @@ export default function ForgotPasswordPage() {
     setLoading(true)
     setSubmitError('')
     try {
-      const email = verification.email
-      const { service: accepted, data } = await startPasswordReset(email, { authServiceOn })
+      const { service: accepted, data } = await startPasswordReset(verification.email, {
+        authServiceOn,
+      })
       setStarted(data)
       setService(accepted)
-      if (accepted === RESET_SERVICE.NEW) {
-        // The new service's start opens the session; the code goes out through
-        // its email/send-otp, as at sign-up.
-        await sendNewServiceCode(data?.session_id, email)
-      } else {
-        // The code is already in their inbox: open the entry box for it instead
-        // of sending another, and run the resend timer from now.
-        verification.adoptEmailCode()
-      }
+      // Either system's start emailed the code: open the entry box for it
+      // instead of sending another (send-otp is only for Resend), and run the
+      // resend timer from now.
+      verification.adoptEmailCode()
       setStep(STEP.VERIFY)
     } catch (err) {
-      setSubmitError(
-        passwordResetErrorMessage(err, 'Could not start the reset. Please try again.'),
-      )
+      setSubmitError(resetErrorMessage(err, 'Could not start the reset. Please try again.'))
     } finally {
       setLoading(false)
     }
@@ -253,7 +230,9 @@ export default function ForgotPasswordPage() {
         },
       })
     } catch (err) {
-      const message = passwordResetErrorMessage(err, 'Could not reset your password.')
+      const message = isNewService
+        ? newServiceResetMessage(err, 'Could not reset your password.')
+        : passwordResetErrorMessage(err, 'Could not reset your password.')
       if (isDeadSessionError(err)) {
         restart(message)
         return

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import ForgotPasswordPage from '../ForgotPasswordPage'
@@ -55,7 +55,8 @@ const OLD_STARTED = {
   mobile_last4: '3210',
   message: 'Verification code sent to your email and registered mobile ending in 3210',
 }
-const NEW_STARTED = { session_id: 'new-1' }
+// What the auth service's start answers: it has already emailed the code.
+const NEW_STARTED = { session_id: 'new-1', message: 'Verification code sent to your email' }
 
 function apiError(status, code, message = code) {
   return Object.assign(new Error(message || `Request failed (${status})`), {
@@ -112,7 +113,10 @@ beforeEach(() => {
   authV2Api.forgotPasswordStart.mockResolvedValue(NEW_STARTED)
   authV2Api.sendEmailOtp.mockResolvedValue({ message: 'Verification code sent' })
   authV2Api.verifyEmailOtp.mockResolvedValue({ email_verified: true })
-  authV2Api.forgotPasswordReset.mockResolvedValue({ message: 'Password reset. Please log in.' })
+  authV2Api.forgotPasswordReset.mockResolvedValue({
+    email: EMAIL,
+    message: 'Password reset successfully. Please log in.',
+  })
 })
 
 describe('Forgot password: new auth service account', () => {
@@ -120,12 +124,12 @@ describe('Forgot password: new auth service account', () => {
     const user = renderPage({ authServiceOn: true })
     await submitEmail(user)
 
-    // start, then the code through the new service's send-otp.
-    await waitFor(() =>
-      expect(authV2Api.sendEmailOtp).toHaveBeenCalledWith({ session_id: 'new-1', email: EMAIL }),
-    )
+    // start emailed the code: the box opens for it and send-otp is not called.
+    expect(await screen.findByText(NEW_STARTED.message)).toBeInTheDocument()
     expect(authV2Api.forgotPasswordStart).toHaveBeenCalledWith({ email: EMAIL })
+    expect(authV2Api.sendEmailOtp).not.toHaveBeenCalled()
     expect(screen.getByText('Confirm the code we sent to your email.')).toBeInTheDocument()
+    expect(screen.getByText(/Resend in \d+s/)).toBeInTheDocument()
     // No phone step.
     expect(screen.queryByLabelText('Registered mobile')).not.toBeInTheDocument()
 
@@ -133,7 +137,9 @@ describe('Forgot password: new auth service account', () => {
     expect(authV2Api.verifyEmailOtp).toHaveBeenCalledWith({ session_id: 'new-1', code: '123456' })
     await setNewPassword(user)
 
-    expect(await screen.findByText('Login page: Password reset. Please log in.')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Login page: Password reset successfully. Please log in.'),
+    ).toBeInTheDocument()
     expect(authV2Api.forgotPasswordReset).toHaveBeenCalledWith({
       session_id: 'new-1',
       new_password: 'secret123',
@@ -159,17 +165,55 @@ describe('Forgot password: new auth service account', () => {
     expect(authApi.forgotPasswordReset).not.toHaveBeenCalled()
   })
 
-  it('still moves on when the first code cannot be sent, offering Verify', async () => {
-    authV2Api.sendEmailOtp
-      .mockRejectedValueOnce(apiError(500, undefined, 'Mail is down'))
-      .mockResolvedValueOnce({})
+  it('uses send-otp only for Resend, once the minute is up', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const user = renderPage({ authServiceOn: true })
+      await submitEmail(user)
+      await screen.findByText(NEW_STARTED.message)
+      expect(authV2Api.sendEmailOtp).not.toHaveBeenCalled()
+
+      for (let second = 0; second < 61; second += 1) {
+        await act(async () => {
+          vi.advanceTimersByTime(1000)
+        })
+      }
+      await user.click(screen.getByRole('button', { name: 'Resend code' }))
+
+      await waitFor(() =>
+        expect(authV2Api.sendEmailOtp).toHaveBeenCalledWith({ session_id: 'new-1', email: EMAIL }),
+      )
+      expect(authApi.sendEmailOtp).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    [
+      '403 ACCOUNT_DISABLED',
+      () => apiError(403, 'ACCOUNT_DISABLED', 'This account is disabled'),
+      'This account is disabled, so its password cannot be reset. Contact support.',
+    ],
+    [
+      '429 RESEND_COOLDOWN',
+      () =>
+        apiError(429, 'RESEND_COOLDOWN', 'Wait 37 seconds before requesting another code'),
+      'A code was sent to this email less than a minute ago. Wait 37 seconds and try again.',
+    ],
+    [
+      '429 RATE_LIMITED',
+      () => apiError(429, 'RATE_LIMITED', 'Too many verification requests. Try again later.'),
+      'Too many codes for this email. You can ask for 5 codes an hour, so try again later.',
+    ],
+  ])('switch on: shows %s and does not fall back', async (_label, make, shown) => {
+    authV2Api.forgotPasswordStart.mockRejectedValue(make())
     const user = renderPage({ authServiceOn: true })
     await submitEmail(user)
 
-    expect(await screen.findByText('Mail is down')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Verify' }))
-    await confirmEmailCode(user)
-    expect(authV2Api.sendEmailOtp).toHaveBeenCalledTimes(2)
+    expect(await screen.findByText(shown)).toBeInTheDocument()
+    expect(authApi.forgotPasswordStart).not.toHaveBeenCalled()
+    expect(screen.getByRole('textbox', { name: /^Email/ })).toBeInTheDocument()
   })
 })
 

@@ -48,14 +48,19 @@ export const authV2Api = {
   me: (options) => api.get(`${V2}/me`, options),
 
   /**
-   * Forgot password, email OTP only: `{ email }` opens a reset session
-   * (`session_id`), verified with email/send-otp and email/verify-otp like
-   * sign-up. 404 ACCOUNT_NOT_FOUND for an email the service does not know.
+   * Forgot password, email OTP only (no phone step): `{ email }` opens a reset
+   * session and emails the code, answering `{ session_id, message }`. Verify
+   * with email/verify-otp; email/send-otp is only for Resend. 404
+   * ACCOUNT_NOT_FOUND (unknown email), 403 ACCOUNT_DISABLED, 429
+   * RESEND_COOLDOWN (60 s) or RATE_LIMITED (5 codes an hour per email).
    */
   forgotPasswordStart: (payload) =>
     api.post(`${V2}/forgot-password/start`, payload, NO_AUTH_RETRY),
 
-  /** `{ session_id, new_password, confirm_password }` once the email is verified. */
+  /**
+   * `{ session_id, new_password, confirm_password }` once the email is
+   * verified. Answers `{ email, message }` and sets no cookies: sign in after.
+   */
   forgotPasswordReset: (payload) =>
     api.post(`${V2}/forgot-password/reset`, payload, NO_AUTH_RETRY),
 
