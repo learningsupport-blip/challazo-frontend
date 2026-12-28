@@ -48,6 +48,18 @@ export const authV2Api = {
   me: (options) => api.get(`${V2}/me`, options),
 
   /**
+   * Forgot password, email OTP only: `{ email }` opens a reset session
+   * (`session_id`), verified with email/send-otp and email/verify-otp like
+   * sign-up. 404 ACCOUNT_NOT_FOUND for an email the service does not know.
+   */
+  forgotPasswordStart: (payload) =>
+    api.post(`${V2}/forgot-password/start`, payload, NO_AUTH_RETRY),
+
+  /** `{ session_id, new_password, confirm_password }` once the email is verified. */
+  forgotPasswordReset: (payload) =>
+    api.post(`${V2}/forgot-password/reset`, payload, NO_AUTH_RETRY),
+
+  /**
    * `{ mobile_number }`. Answers `{ session_id, mobile_number,
    * mobile_verification_required, product_category }`; the new service never
    * asks for a phone OTP, so mobile_verification_required is always false.
