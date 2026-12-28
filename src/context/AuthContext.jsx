@@ -1,6 +1,11 @@
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { authApi } from '../api/auth'
-import { authV2Api, shouldUseOldLogin } from '../api/authV2'
+import {
+  authV2Api,
+  isAuthServiceNotLinked,
+  shouldUseOldLogin,
+  withLoginMessage,
+} from '../api/authV2'
 import {
   ApiError,
   clearAuthV2Session,
@@ -11,6 +16,7 @@ import {
 import { clearQueryCache } from '../lib/queryCache'
 import { prefetchForRole } from '../lib/prefetch'
 import { identifyUser, trackEvent } from '../lib/logrocket'
+import { ROLES } from '../utils/constants'
 
 /**
  * How often a visible tab re-checks that its session is still alive. The token
@@ -22,8 +28,23 @@ const REVALIDATE_MS = 60_000
 // eslint-disable-next-line react-refresh/only-export-components
 export const AuthContext = createContext(null)
 
-/** The signed-in user, from the service this session belongs to. */
-const fetchMe = () => (hasAuthV2Session() ? authV2Api.me() : authApi.me())
+/**
+ * The signed-in user, from the service this session belongs to.
+ *
+ * A new-service student is read from the auth service. A new-service staff
+ * user (Super Admin, Admin, custom role, evaluator) is read from the backend's
+ * /auth/me with the same token: Firestore owns their role, permissions,
+ * approval and profile, and the auth service's copy can lag behind. That call
+ * is also where the backend answers 409 AUTH_SERVICE_NOT_LINKED.
+ */
+async function fetchMe() {
+  if (!hasAuthV2Session()) return authApi.me()
+  const me = await authV2Api.me()
+  return me?.role && me.role !== ROLES.STUDENT ? authApi.me() : me
+}
+
+/** A new-service login that must give way to the existing login. */
+const USE_OLD_LOGIN = Symbol('use old login')
 
 /** Token and transport fields a sign-up or profile-save response carries next to the user. */
 const SESSION_FIELDS = ['access_token', 'token_type', 'expires_in', 'csrf_token', 'message']
@@ -73,28 +94,50 @@ export function AuthProvider({ children }) {
     return authServiceFlagRef.current
   }, [])
 
-  const refresh = useCallback(async () => {
-    try {
-      // A new-service session restores itself here: with no token after a
-      // reload, the client refreshes once and replays this call.
-      const me = await fetchMe()
-      if (!hasAuthV2Session()) {
-        try {
-          await authApi.csrf()
-        } catch {
-          // Session is valid; CSRF bootstrap is best-effort (login JSON still works).
-        }
+  /** Read and keep the signed-in user. Throws what the API answered. */
+  const loadUser = useCallback(async () => {
+    // A new-service session restores itself here: with no token after a
+    // reload, the client refreshes once and replays this call.
+    const me = await fetchMe()
+    if (!hasAuthV2Session()) {
+      try {
+        await authApi.csrf()
+      } catch {
+        // Session is valid; CSRF bootstrap is best-effort (login JSON still works).
       }
-      setUser(me)
-      return me
-    } catch (err) {
-      // 401/403 simply means "not logged in".
-      if (!(err instanceof ApiError)) throw err
-      clearCsrfToken()
-      setUser(null)
-      return null
     }
+    setUser(me)
+    return me
   }, [])
+
+  /** After a failed user read: signed out. Answers null. */
+  const dropUser = useCallback((err) => {
+    // 401/403 simply means "not logged in".
+    if (!(err instanceof ApiError)) throw err
+    // An unlinked new-service session is no use: the next login goes to the
+    // Firebase account instead.
+    if (isAuthServiceNotLinked(err)) clearAuthV2Session()
+    clearCsrfToken()
+    setUser(null)
+    return null
+  }, [])
+
+  const refresh = useCallback(() => loadUser().catch(dropUser), [loadUser, dropUser])
+
+  /**
+   * The user right after a new-service login, or USE_OLD_LOGIN when the
+   * backend says this staff account is not linked to its Firebase account yet
+   * (409 AUTH_SERVICE_NOT_LINKED, on the first signed-in call): its session is
+   * cleared and the caller uses the existing login instead.
+   */
+  const userAfterNewServiceLogin = useCallback(
+    () =>
+      loadUser().catch((err) => {
+        const dropped = dropUser(err)
+        return isAuthServiceNotLinked(err) ? USE_OLD_LOGIN : dropped
+      }),
+    [loadUser, dropUser],
+  )
 
   useEffect(() => {
     loadAuthServiceFlag()
@@ -185,39 +228,48 @@ export function AuthProvider({ children }) {
     async (credentials) => {
       setSessionExpired(false)
       // Switch on: the new service first. A wrong password there (or the
-      // service unreachable) falls back to the existing login, so Super Admin
-      // and staff, who are not in the new service yet, can still sign in.
+      // service unreachable) falls back to the existing login, so accounts
+      // that are not in the new service yet can still sign in.
       const switchOn = await loadAuthServiceFlag()
-      const viaNewService =
-        switchOn &&
-        (await authV2Api.login(credentials).then(
+      // Students and staff both stay on a new-service session. A pending
+      // evaluator or a disabled account is told so, with no fallback.
+      let me = USE_OLD_LOGIN
+      if (switchOn) {
+        const viaNewService = await authV2Api.login(credentials).then(
           () => true,
           (err) => {
-            if (!shouldUseOldLogin(err)) throw err
+            if (!shouldUseOldLogin(err)) throw withLoginMessage(err)
             return false
           },
-        ))
-      if (!viaNewService) {
+        )
+        // A staff account that is not linked to its Firebase account yet
+        // signs in with the existing login instead.
+        if (viaNewService) me = await userAfterNewServiceLogin()
+      }
+      if (me === USE_OLD_LOGIN) {
         clearAuthV2Session()
-        await authApi.login(credentials).catch((oldErr) => {
+        me = await authApi.login(credentials).then(() => refresh(), async (oldErr) => {
           // Switch on: the new service was already tried, so this is final.
           // Switch off: someone who signed up through the new service is not
           // in the existing login, so a wrong email or password (401) is tried
-          // there too. If that fails too (wrong password, service down), the
-          // original "Invalid email or password" is shown.
+          // there too. If that fails too (wrong password, service down, or an
+          // account not linked yet), the original "Invalid email or password"
+          // is shown.
           if (switchOn || oldErr?.status !== 401) throw oldErr
-          return authV2Api.login(credentials).catch((newErr) => {
-            throw shouldUseOldLogin(newErr) ? oldErr : newErr
+          await authV2Api.login(credentials).catch((newErr) => {
+            throw shouldUseOldLogin(newErr) ? oldErr : withLoginMessage(newErr)
           })
+          const user = await userAfterNewServiceLogin()
+          if (user === USE_OLD_LOGIN) throw oldErr
+          return user
         })
       }
-      const me = await refresh()
       // Prefetch starts before navigation so the destination page often hits a warm cache.
       if (me?.role && me.profile_completed !== false) prefetchForRole(me.role)
       if (me) trackEvent('Signed In', { role: me.role || '' })
       return me
     },
-    [refresh, loadAuthServiceFlag],
+    [refresh, loadAuthServiceFlag, userAfterNewServiceLogin],
   )
 
   /**

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { useContext, useEffect } from 'react'
 import { AuthContext, AuthProvider } from '../AuthContext'
+import { PERMISSIONS, homePath } from '../../utils/access'
 import { authApi } from '../../api/auth'
 import { authV2Api } from '../../api/authV2'
 import {
@@ -300,14 +301,27 @@ describe('Auth context: switch on', () => {
     expect(screen.getByText('signed out')).toBeInTheDocument()
   })
 
-  it('does not fall back for a disabled new-service account', async () => {
+  it('does not fall back for a disabled new-service account, and says so clearly', async () => {
     await renderProvider({ useAuthService: true })
     authV2Api.login.mockRejectedValue(apiError(403, 'ACCOUNT_DISABLED'))
 
     await expect(ctx.login({ email: STUDENT.email, password: 'secret1' })).rejects.toMatchObject({
       code: 'ACCOUNT_DISABLED',
+      message: 'This account is disabled. Contact your admin for help.',
     })
     expect(authApi.login).not.toHaveBeenCalled()
+  })
+
+  it('reads a new-service student from the auth service only, as before', async () => {
+    await renderProvider({ useAuthService: true })
+    authApi.me.mockClear()
+    authV2Api.login.mockImplementation(async () => setAuthV2Token('abc'))
+
+    await act(() => ctx.login({ email: STUDENT.email, password: 'secret1' }))
+
+    expect(authV2Api.me).toHaveBeenCalled()
+    expect(authApi.me).not.toHaveBeenCalled()
+    expect(hasAuthV2Session()).toBe(true)
   })
 
   it('logs a new-service user out there, not on the existing logout', async () => {
@@ -333,5 +347,126 @@ describe('Auth context: switch on', () => {
 
     expect(authApi.logout).toHaveBeenCalledTimes(1)
     expect(authV2Api.logout).not.toHaveBeenCalled()
+  })
+})
+
+describe('Auth context: staff on the new service', () => {
+  // What the auth service's /me says about a staff user; Firestore (the
+  // backend's /auth/me) owns role, permissions, approval and profile.
+  const fromAuthService = (role, extra = {}) => ({ email: 'staff@nxtwave.co.in', role, ...extra })
+
+  async function newServiceLogin(serviceUser, backendUser) {
+    authV2Api.login.mockImplementation(async () => {
+      setAuthV2Token('abc')
+      return { access_token: 'abc' }
+    })
+    authV2Api.me.mockResolvedValue(serviceUser)
+    authApi.me.mockResolvedValue(backendUser)
+    await act(() => ctx.login({ email: backendUser.email, password: 'secret1' }))
+  }
+
+  it.each([
+    ['an Admin', { email: 'admin@nxtwave.co.in', role: 'admin', profile_completed: true }, '/admin'],
+    ['the Super Admin', ADMIN, '/super-admin'],
+  ])('keeps %s on the new-service session', async (_label, backendUser, home) => {
+    await renderProvider({ useAuthService: true })
+
+    await newServiceLogin(fromAuthService(backendUser.role), backendUser)
+
+    expect(authApi.login).not.toHaveBeenCalled()
+    expect(hasAuthV2Session()).toBe(true)
+    expect(ctx.user).toEqual(backendUser)
+    expect(homePath(ctx.user).startsWith(home)).toBe(true)
+  })
+
+  it('takes a custom role user’s screens from the backend, not the auth service', async () => {
+    await renderProvider({ useAuthService: true })
+    const backendUser = {
+      email: 'custom@nxtwave.co.in',
+      role: 'custom',
+      custom_role_name: 'Reviewer',
+      permissions: [PERMISSIONS.SUBMISSIONS],
+      profile_completed: true,
+    }
+
+    await newServiceLogin(fromAuthService('custom', { permissions: [] }), backendUser)
+
+    expect(ctx.user.permissions).toEqual([PERMISSIONS.SUBMISSIONS])
+    expect(homePath(ctx.user)).toMatch(/submissions/)
+    expect(hasAuthV2Session()).toBe(true)
+  })
+
+  it('sends unfinished staff to the profile page', async () => {
+    await renderProvider({ useAuthService: true })
+    const backendUser = { email: 'new@nxtwave.co.in', role: 'admin', profile_completed: false }
+
+    await newServiceLogin(fromAuthService('admin', { profile_completed: false }), backendUser)
+
+    expect(homePath(ctx.user)).toBe('/complete-profile')
+  })
+
+  it('tells a pending evaluator to wait, with no fallback', async () => {
+    await renderProvider({ useAuthService: true })
+    authV2Api.login.mockRejectedValue(apiError(403, 'EVALUATOR_PENDING'))
+
+    await expect(ctx.login({ email: 'eval@x.co', password: 'secret1' })).rejects.toMatchObject({
+      code: 'EVALUATOR_PENDING',
+      message:
+        'Your evaluator account is waiting for admin approval. You can sign in once it is approved.',
+    })
+    expect(authApi.login).not.toHaveBeenCalled()
+    expect(hasAuthV2Session()).toBe(false)
+  })
+
+  it('switch off: tells a pending evaluator to wait after the existing login fails', async () => {
+    await renderProvider({ useAuthService: false })
+    authApi.login.mockRejectedValue(oldInvalid())
+    authV2Api.login.mockRejectedValue(apiError(403, 'EVALUATOR_PENDING'))
+
+    await expect(ctx.login({ email: 'eval@x.co', password: 'secret1' })).rejects.toMatchObject({
+      code: 'EVALUATOR_PENDING',
+      message: expect.stringMatching(/waiting for admin approval/),
+    })
+  })
+
+  it('uses the existing login when the backend says the account is not linked', async () => {
+    await renderProvider({ useAuthService: true })
+    authV2Api.login.mockImplementation(async () => setAuthV2Token('abc'))
+    authV2Api.me.mockResolvedValue(fromAuthService('admin'))
+    authApi.me
+      .mockRejectedValueOnce(apiError(409, 'AUTH_SERVICE_NOT_LINKED'))
+      .mockResolvedValue(ADMIN)
+
+    await act(() => ctx.login({ email: ADMIN.email, password: 'secret1' }))
+
+    expect(authApi.login).toHaveBeenCalledWith({ email: ADMIN.email, password: 'secret1' })
+    expect(authV2Api.login.mock.invocationCallOrder[0]).toBeLessThan(
+      authApi.login.mock.invocationCallOrder[0],
+    )
+    expect(hasAuthV2Session()).toBe(false)
+    expect(screen.getByText(ADMIN.email)).toBeInTheDocument()
+  })
+
+  it('switch off: shows the original error when the new-service account is not linked', async () => {
+    await renderProvider({ useAuthService: false })
+    const original = oldInvalid()
+    authApi.login.mockRejectedValue(original)
+    authV2Api.login.mockImplementation(async () => setAuthV2Token('abc'))
+    authV2Api.me.mockResolvedValue(fromAuthService('admin'))
+    authApi.me.mockRejectedValue(apiError(409, 'AUTH_SERVICE_NOT_LINKED'))
+
+    await expect(ctx.login({ email: ADMIN.email, password: 'secret1' })).rejects.toBe(original)
+    expect(hasAuthV2Session()).toBe(false)
+    expect(screen.getByText('signed out')).toBeInTheDocument()
+  })
+
+  it('drops an unlinked new-service session restored after a reload', async () => {
+    setAuthV2Token('abc')
+    authV2Api.me.mockResolvedValue(fromAuthService('admin'))
+    authApi.me.mockRejectedValue(apiError(409, 'AUTH_SERVICE_NOT_LINKED'))
+
+    await renderProvider({ useAuthService: true })
+
+    expect(hasAuthV2Session()).toBe(false)
   })
 })

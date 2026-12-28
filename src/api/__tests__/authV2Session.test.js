@@ -102,6 +102,33 @@ describe('API client: new-service session', () => {
     unsubscribe()
   })
 
+  it('drops the session and signs out when the backend says it is not linked', async () => {
+    setAuthV2Token('abc')
+    const expired = vi.fn()
+    const unsubscribe = onSessionExpired(expired)
+    fetchMock.mockResolvedValueOnce(
+      json({ detail: { code: 'AUTH_SERVICE_NOT_LINKED', message: 'Not linked' } }, 409),
+    )
+
+    await expect(api.get('/admin/overview')).rejects.toMatchObject({
+      status: 409,
+      code: 'AUTH_SERVICE_NOT_LINKED',
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(hasAuthV2Session()).toBe(false)
+    expect(expired).toHaveBeenCalledTimes(1)
+    unsubscribe()
+  })
+
+  it('leaves the session alone on any other 409', async () => {
+    setAuthV2Token('abc')
+    fetchMock.mockResolvedValueOnce(json({ detail: { code: 'EMAIL_TAKEN' } }, 409))
+
+    await expect(api.post('/admin/access/users', {})).rejects.toMatchObject({ status: 409 })
+    expect(hasAuthV2Session()).toBe(true)
+  })
+
   it('restores the session after a reload from the stored marker', async () => {
     // A reload keeps the marker but loses the in-memory token.
     localStorage.setItem('auth_v2_session', '1')
@@ -181,6 +208,7 @@ describe('shouldUseOldLogin', () => {
     ['auth service disabled', { code: 'AUTH_SERVICE_DISABLED', status: 503 }, true],
     ['auth service timeout', { code: 'AUTH_SERVICE_TIMEOUT', status: 504 }, true],
     ['not a student account', { code: 'AUTH_SERVICE_STUDENTS_ONLY', status: 403 }, true],
+    ['not linked to its Firebase account', { code: 'AUTH_SERVICE_NOT_LINKED', status: 409 }, true],
     ['account disabled', { code: 'ACCOUNT_DISABLED', status: 403 }, false],
     ['evaluator pending', { code: 'EVALUATOR_PENDING', status: 403 }, false],
     ['bad request', { status: 422 }, false],

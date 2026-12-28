@@ -77,12 +77,22 @@ export const authV2Api = {
 }
 
 /**
+ * 409 from the backend on the first signed-in call after a new-service login
+ * (its /auth/me, for one): a staff account of the auth service whose email
+ * belongs to a Firebase account that is not linked to it yet. The Firebase
+ * account wins, so the new-service session is dropped for the existing login.
+ */
+export const AUTH_SERVICE_NOT_LINKED = 'AUTH_SERVICE_NOT_LINKED'
+
+export const isAuthServiceNotLinked = (err) => err?.code === AUTH_SERVICE_NOT_LINKED
+
+/**
  * Codes that send a failed new-service login to the existing login. The rest
  * come from the backend's /auth-v2 forwarder: the service is down (502), not
- * set up (503) or too slow (504), or the account is not a student (403
- * AUTH_SERVICE_STUDENTS_ONLY). That last one is treated as a wrong password:
- * the same email and password can also be a Firebase account (the Super Admin,
- * for one), and the Firebase account wins.
+ * set up (503) or too slow (504). AUTH_SERVICE_STUDENTS_ONLY is no longer sent
+ * (staff sign in there now) and AUTH_SERVICE_NOT_LINKED comes after the login,
+ * not from it; both are kept here as a wrong password, since the same email and
+ * password can also be a Firebase account, and the Firebase account wins.
  */
 const OLD_LOGIN_CODES = [
   'INVALID_CREDENTIALS',
@@ -90,7 +100,22 @@ const OLD_LOGIN_CODES = [
   'AUTH_SERVICE_DISABLED',
   'AUTH_SERVICE_TIMEOUT',
   'AUTH_SERVICE_STUDENTS_ONLY',
+  AUTH_SERVICE_NOT_LINKED,
 ]
+
+/** What the login page says for a real new-service account that cannot sign in. */
+const LOGIN_MESSAGES = {
+  EVALUATOR_PENDING:
+    'Your evaluator account is waiting for admin approval. You can sign in once it is approved.',
+  ACCOUNT_DISABLED: 'This account is disabled. Contact your admin for help.',
+}
+
+/** The error, with a clearer message for a pending evaluator or a disabled account. */
+export function withLoginMessage(err) {
+  const message = LOGIN_MESSAGES[err?.code]
+  if (message && err && typeof err === 'object') err.message = message
+  return err
+}
 
 /**
  * Should a failed new-service login be tried again on the existing login?
@@ -99,7 +124,8 @@ const OLD_LOGIN_CODES = [
  * up before the switch are not in the new service yet. Yes also when the new
  * service cannot be reached (offline, not deployed, server error), so the
  * Super Admin can always sign in and turn the switch off. No for anything the
- * new service said about a real account there (disabled, pending approval).
+ * new service said about a real account there (403 ACCOUNT_DISABLED, 403
+ * EVALUATOR_PENDING): that is shown as it is.
  */
 export function shouldUseOldLogin(err) {
   if (OLD_LOGIN_CODES.includes(err?.code)) return true
