@@ -45,7 +45,15 @@ vi.mock('../../../lib/firebasePhone', () => ({
 }))
 vi.mock('firebase/auth', () => ({ signInWithPhoneNumber: vi.fn(), signOut: vi.fn() }))
 
-const auth = { authServiceOn: false, authServiceReady: true }
+const auth = {
+  authServiceOn: false,
+  authServiceReady: true,
+  sessionExpired: false,
+  // Like the context: drops the expiry notice.
+  clearSessionExpired: vi.fn(() => {
+    auth.sessionExpired = false
+  }),
+}
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => auth }))
 
 const EMAIL = 'asha@example.com'
@@ -69,7 +77,12 @@ const notFound = () => apiError(404, 'ACCOUNT_NOT_FOUND', 'No account found with
 
 function LoginStub() {
   const location = useLocation()
-  return <p>Login page: {location.state?.message}</p>
+  return (
+    <>
+      {auth.sessionExpired && <p>Your session expired</p>}
+      <p>Login page: {location.state?.message}</p>
+    </>
+  )
 }
 
 function renderPage({ authServiceOn }) {
@@ -108,6 +121,8 @@ async function setNewPassword(user) {
 beforeEach(() => {
   vi.clearAllMocks()
   auth.authServiceReady = true
+  // Arrived here from an expired session: login would show that notice.
+  auth.sessionExpired = true
   authApi.forgotPasswordStart.mockResolvedValue(OLD_STARTED)
   authApi.verifyEmailOtp.mockResolvedValue({ email_verified: true })
   authV2Api.forgotPasswordStart.mockResolvedValue(NEW_STARTED)
@@ -140,6 +155,9 @@ describe('Forgot password: new auth service account', () => {
     expect(
       await screen.findByText('Login page: Password reset successfully. Please log in.'),
     ).toBeInTheDocument()
+    // Only the reset's success shows, not the earlier session expiry.
+    expect(auth.clearSessionExpired).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Your session expired')).not.toBeInTheDocument()
     expect(authV2Api.forgotPasswordReset).toHaveBeenCalledWith({
       session_id: 'new-1',
       new_password: 'secret123',
@@ -255,6 +273,7 @@ describe('Forgot password: existing account', () => {
 
     await setNewPassword(user)
     expect(await screen.findByText('Login page: Password reset successfully.')).toBeInTheDocument()
+    expect(screen.queryByText('Your session expired')).not.toBeInTheDocument()
     expect(authApi.forgotPasswordReset).toHaveBeenCalledWith({
       session_id: 'old-1',
       email: EMAIL,

@@ -240,6 +240,9 @@ export function AuthProvider({ children }) {
     [refresh],
   )
 
+  /** Drop the expiry notice, e.g. after a password reset, which is not an expiry. */
+  const clearSessionExpired = useCallback(() => setSessionExpired(false), [])
+
   const logout = useCallback(async () => {
     try {
       // Whoever signed in through the new service signs out there.
@@ -266,6 +269,7 @@ export function AuthProvider({ children }) {
       refresh,
       login,
       continueAuthV2Session,
+      clearSessionExpired,
       logout,
       setUser,
     }),
@@ -278,6 +282,7 @@ export function AuthProvider({ children }) {
       refresh,
       login,
       continueAuthV2Session,
+      clearSessionExpired,
       logout,
     ],
   )

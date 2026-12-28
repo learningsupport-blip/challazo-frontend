@@ -103,7 +103,7 @@ function Stepper({ step }) {
  */
 export default function ForgotPasswordPage() {
   const navigate = useNavigate()
-  const { authServiceOn, authServiceReady } = useAuth()
+  const { authServiceOn, authServiceReady, clearSessionExpired } = useAuth()
   const [step, setStep] = useState(STEP.IDENTIFY)
   const [form, setForm] = useState(INITIAL)
   const [errors, setErrors] = useState({})
@@ -222,6 +222,8 @@ export default function ForgotPasswordPage() {
       // The reset sets no cookies and revokes existing sessions, so any token
       // left in this tab is already dead.
       clearCsrfToken()
+      // Login should only show the reset's success, not an older expiry notice.
+      clearSessionExpired()
       navigate('/login', {
         replace: true,
         state: {
