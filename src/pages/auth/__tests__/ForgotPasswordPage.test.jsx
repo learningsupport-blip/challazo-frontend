@@ -183,6 +183,47 @@ describe('Forgot password: new auth service account', () => {
     expect(authApi.forgotPasswordReset).not.toHaveBeenCalled()
   })
 
+  it('switch off: an existing account with no mobile on file resets on the new service', async () => {
+    authApi.forgotPasswordStart.mockRejectedValue(
+      apiError(400, 'PHONE_NOT_ON_FILE', 'This account has no registered mobile number'),
+    )
+    const user = renderPage({ authServiceOn: false })
+    await submitEmail(user)
+
+    expect(await screen.findByText(NEW_STARTED.message)).toBeInTheDocument()
+    expect(authV2Api.forgotPasswordStart).toHaveBeenCalledWith({ email: EMAIL })
+    expect(screen.queryByLabelText('Registered mobile')).not.toBeInTheDocument()
+    await confirmEmailCode(user)
+    await setNewPassword(user)
+
+    expect(await screen.findByText(/^Login page/)).toBeInTheDocument()
+    expect(authV2Api.forgotPasswordReset).toHaveBeenCalledTimes(1)
+    expect(authApi.forgotPasswordReset).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['ACCOUNT_NOT_FOUND', () => notFound()],
+    ['503', () => apiError(503, 'AUTH_SERVICE_DISABLED')],
+  ])(
+    'switch off: shows the no-mobile message when the new service answers %s',
+    async (_label, make) => {
+      authApi.forgotPasswordStart.mockRejectedValue(
+        apiError(400, 'PHONE_NOT_ON_FILE', 'This account has no registered mobile number'),
+      )
+      authV2Api.forgotPasswordStart.mockRejectedValue(make())
+      const user = renderPage({ authServiceOn: false })
+      await submitEmail(user)
+
+      expect(
+        await screen.findByText(
+          'This account has no mobile number on file, so it cannot be reset here. Contact support.',
+        ),
+      ).toBeInTheDocument()
+      expect(authV2Api.forgotPasswordStart).toHaveBeenCalledWith({ email: EMAIL })
+      expect(screen.getByRole('textbox', { name: /^Email/ })).toBeInTheDocument()
+    },
+  )
+
   it('uses send-otp only for Resend, once the minute is up', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {

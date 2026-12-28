@@ -14,6 +14,13 @@ export const RESET_SERVICE = { OLD: 'old', NEW: 'new' }
 const notThere = (err) =>
   authErrorCode(err) === AUTH_ERROR.ACCOUNT_NOT_FOUND || Number(err?.status) === 404
 
+/**
+ * Switch off: the existing reset cannot take this email, so the new service is
+ * tried. Either it has no such account, or the account has no mobile number on
+ * file (new-service students may exist there without one).
+ */
+const OLD_RESET_FALLBACK_CODES = [AUTH_ERROR.ACCOUNT_NOT_FOUND, AUTH_ERROR.PHONE_NOT_ON_FILE]
+
 /** The new auth service could not answer: offline, 502, 503 or 504. */
 const newServiceDown = (err) => [0, 502, 503, 504].includes(Number(err?.status))
 
@@ -29,8 +36,9 @@ function fromNewService(err) {
  *
  * Switch on: the new service first; an unknown email (or the service being
  * down) goes to the existing reset. Switch off: the existing reset first; an
- * unknown email is tried on the new service, and if that does not know it
- * either, or cannot answer, the existing reset's error is the one shown.
+ * unknown email, or an account with no mobile number on file, is tried on the
+ * new service, and if that does not know it either, or cannot answer, the
+ * existing reset's error is the one shown.
  * Anything else the new service says about an account it has (disabled, too
  * many codes) is shown as it is, with no fallback.
  *
@@ -55,7 +63,7 @@ export async function startPasswordReset(email, { authServiceOn }) {
   }
 
   return viaOld().catch((oldErr) => {
-    if (authErrorCode(oldErr) !== AUTH_ERROR.ACCOUNT_NOT_FOUND) throw oldErr
+    if (!OLD_RESET_FALLBACK_CODES.includes(authErrorCode(oldErr))) throw oldErr
     return viaNew().catch((newErr) => {
       throw notThere(newErr) || newServiceDown(newErr) ? oldErr : newErr
     })

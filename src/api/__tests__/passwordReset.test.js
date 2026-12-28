@@ -128,11 +128,38 @@ describe('startPasswordReset: switch off', () => {
     await expect(startPasswordReset(EMAIL, { authServiceOn: false })).rejects.toBe(err)
   })
 
-  it('does not try the new service for other existing-reset errors', async () => {
+  it('tries the new service when the existing account has no mobile number on file', async () => {
+    authApi.forgotPasswordStart.mockRejectedValue(apiError(400, 'PHONE_NOT_ON_FILE'))
+    authV2Api.forgotPasswordStart.mockResolvedValue(NEW_STARTED)
+
+    await expect(startPasswordReset(EMAIL, { authServiceOn: false })).resolves.toEqual({
+      service: RESET_SERVICE.NEW,
+      data: NEW_STARTED,
+    })
+    expect(authV2Api.forgotPasswordStart).toHaveBeenCalledWith({ email: EMAIL })
+  })
+
+  it.each([
+    ['ACCOUNT_NOT_FOUND', notFound()],
+    ['502', apiError(502, 'AUTH_SERVICE_UNAVAILABLE')],
+    ['503', apiError(503, 'AUTH_SERVICE_DISABLED')],
+    ['504', apiError(504, 'AUTH_SERVICE_TIMEOUT')],
+  ])('shows the no-mobile error after %s from the new service', async (_label, err) => {
     const noPhone = apiError(400, 'PHONE_NOT_ON_FILE')
     authApi.forgotPasswordStart.mockRejectedValue(noPhone)
+    authV2Api.forgotPasswordStart.mockRejectedValue(err)
 
     await expect(startPasswordReset(EMAIL, { authServiceOn: false })).rejects.toBe(noPhone)
+    expect(resetErrorMessage(noPhone)).toBe(
+      'This account has no mobile number on file, so it cannot be reset here. Contact support.',
+    )
+  })
+
+  it('does not try the new service for other existing-reset errors', async () => {
+    const limited = apiError(429, 'RATE_LIMITED')
+    authApi.forgotPasswordStart.mockRejectedValue(limited)
+
+    await expect(startPasswordReset(EMAIL, { authServiceOn: false })).rejects.toBe(limited)
     expect(authV2Api.forgotPasswordStart).not.toHaveBeenCalled()
   })
 })
