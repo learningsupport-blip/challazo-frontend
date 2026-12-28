@@ -9,6 +9,7 @@ import Button from '../../components/ui/Button'
 import Input from '../../components/ui/Input'
 import { LoadingBlock } from '../../components/ui/Spinner'
 import { authApi } from '../../api/auth'
+import { hasAuthV2Session, refreshAuthV2Session } from '../../api/client'
 import { AUTH_ERROR, authErrorCode, authErrorField, authErrorMessage } from '../../api/authErrors'
 import { useAuth } from '../../hooks/useAuth'
 import { useRegistrationConfig } from '../../hooks/useRegistrationConfig'
@@ -58,7 +59,10 @@ export default function ProfileCompletionPage() {
   return <StaffProfileCompletion user={user} />
 }
 
-/** The staff flow, unchanged. */
+/**
+ * The staff flow. Staff from either system use the backend's /auth/profile/*
+ * (never /auth-v2/profile/*): it updates the auth service itself.
+ */
 function StaffProfileCompletion({ user }) {
   const config = useRegistrationConfig(VERIFICATION_GROUPS.APPLICATION_ACCESS)
   if (!config.ready) {
@@ -145,6 +149,10 @@ function ProfileCompletionForm({ emailRequired, phoneRequired }) {
         mobile_number: verification.phoneE164,
         employee_id: employeeId,
       })
+      // A new-service session's token still says profile_completed: false
+      // (the auth service refuses most calls until it changes), so get a new
+      // one before reading the user again.
+      if (hasAuthV2Session()) await refreshAuthV2Session()
       // profile_completed is now true and permissions are filled in, so
       // homePath() gives the real first screen (/admin, /super-admin, …).
       const me = await refresh()
