@@ -134,6 +134,33 @@ describe('Auth context: switch off', () => {
     expect(screen.getByText('signed out')).toBeInTheDocument()
   })
 
+  it('tries the new service when the existing login says the account lives there (404)', async () => {
+    await renderProvider({ useAuthService: false })
+    authApi.login.mockRejectedValue(apiError(404, 'ACCOUNT_NOT_FOUND'))
+    authV2Api.login.mockImplementation(async () => {
+      setAuthV2Token('abc')
+      return { access_token: 'abc' }
+    })
+
+    await act(() => ctx.login({ email: STUDENT.email, password: 'secret1' }))
+
+    expect(authV2Api.login).toHaveBeenCalledTimes(1)
+    expect(hasAuthV2Session()).toBe(true)
+    expect(screen.getByText(STUDENT.email)).toBeInTheDocument()
+  })
+
+  it('shows "Invalid email or password" when the new service also refuses after a 404', async () => {
+    await renderProvider({ useAuthService: false })
+    authApi.login.mockRejectedValue(apiError(404, 'ACCOUNT_NOT_FOUND'))
+    authV2Api.login.mockRejectedValue(apiError(401, 'INVALID_CREDENTIALS'))
+
+    await expect(ctx.login({ email: STUDENT.email, password: 'wrong1' })).rejects.toMatchObject({
+      status: 401,
+      message: 'Invalid email or password',
+    })
+    expect(hasAuthV2Session()).toBe(false)
+  })
+
   it('does not try the new service when the existing login fails for another reason', async () => {
     await renderProvider({ useAuthService: false })
     authApi.login.mockRejectedValue(apiError(500))

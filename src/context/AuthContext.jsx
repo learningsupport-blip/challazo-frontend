@@ -1,5 +1,6 @@
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { authApi } from '../api/auth'
+import { AUTH_ERROR } from '../api/authErrors'
 import {
   authV2Api,
   isAuthServiceNotLinked,
@@ -45,6 +46,13 @@ async function fetchMe() {
 
 /** A new-service login that must give way to the existing login. */
 const USE_OLD_LOGIN = Symbol('use old login')
+
+/** The existing login's wrong-password answer, for a failure that must read the same. */
+const invalidCredentials = () =>
+  new ApiError('Invalid email or password', {
+    status: 401,
+    data: { detail: 'Invalid email or password' },
+  })
 
 /** Token and transport fields a sign-up or profile-save response carries next to the user. */
 const SESSION_FIELDS = ['access_token', 'token_type', 'expires_in', 'csrf_token', 'message']
@@ -252,15 +260,18 @@ export function AuthProvider({ children }) {
           // Switch on: the new service was already tried, so this is final.
           // Switch off: someone who signed up through the new service is not
           // in the existing login, so a wrong email or password (401) is tried
-          // there too. If that fails too (wrong password, service down, or an
-          // account not linked yet), the original "Invalid email or password"
-          // is shown.
-          if (switchOn || oldErr?.status !== 401) throw oldErr
+          // there too, and so is 404 ACCOUNT_NOT_FOUND (the backend's answer
+          // for a user whose account lives in the auth service). If that fails
+          // too (wrong password, service down, or an account not linked yet),
+          // "Invalid email or password" is shown.
+          const notHere = oldErr?.status === 401 || oldErr?.code === AUTH_ERROR.ACCOUNT_NOT_FOUND
+          if (switchOn || !notHere) throw oldErr
+          const shown = oldErr.status === 401 ? oldErr : invalidCredentials()
           await authV2Api.login(credentials).catch((newErr) => {
-            throw shouldUseOldLogin(newErr) ? oldErr : withLoginMessage(newErr)
+            throw shouldUseOldLogin(newErr) ? shown : withLoginMessage(newErr)
           })
           const user = await userAfterNewServiceLogin()
-          if (user === USE_OLD_LOGIN) throw oldErr
+          if (user === USE_OLD_LOGIN) throw shown
           return user
         })
       }
