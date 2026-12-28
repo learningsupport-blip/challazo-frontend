@@ -325,6 +325,35 @@ describe('Forgot password: existing account', () => {
     expect(authV2Api.forgotPasswordReset).not.toHaveBeenCalled()
   })
 
+  it('switch off: shows a 400 WEAK_PASSWORD from the existing reset under the password', async () => {
+    signInWithPhoneNumber.mockResolvedValue({
+      confirm: async () => ({ user: { getIdToken: async () => 'firebase-token' } }),
+    })
+    authApi.verifyPhoneToken.mockResolvedValue({ phone_verified: true })
+    authApi.forgotPasswordReset.mockRejectedValue(
+      apiError(400, 'WEAK_PASSWORD', 'Password must contain at least 1 letter and 1 number'),
+    )
+    const user = renderPage({ authServiceOn: false })
+    await submitEmail(user)
+    await confirmEmailCode(user)
+    await user.click(screen.getAllByRole('button', { name: 'Verify' })[0])
+    await user.click(await screen.findByLabelText('Mobile code, digit 1 of 6'))
+    await user.paste('654321')
+    await user.click(screen.getByRole('button', { name: /^Confirm/ }))
+    await waitFor(() => expect(screen.getAllByText('Verified')).toHaveLength(2))
+
+    await setNewPassword(user)
+
+    const reason = 'Password must contain at least 1 letter and 1 number'
+    expect(await screen.findAllByText(reason)).toHaveLength(1)
+    expect(screen.getByText(reason).closest('.field')).toContainElement(
+      screen.getByLabelText(/^Password\W*$/),
+    )
+    // Still on the password step, with the same session: only the password changes.
+    expect(screen.getByRole('button', { name: 'Reset password' })).toBeInTheDocument()
+    expect(screen.queryByText(/^Login page/)).not.toBeInTheDocument()
+  })
+
   it.each([
     ['ACCOUNT_NOT_FOUND', notFound()],
     ['503', apiError(503, 'AUTH_SERVICE_DISABLED')],

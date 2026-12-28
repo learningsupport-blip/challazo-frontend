@@ -39,6 +39,14 @@ export function isE164(value) {
   return /^\+[1-9]\d{7,14}$/.test(String(value || '').trim())
 }
 
+/**
+ * The password rule the backend and the auth service both check (backend:
+ * 400 WEAK_PASSWORD on staff create, change password and the reset).
+ */
+export const PASSWORD_RULE_HINT = 'At least 8 characters, with a letter and a number'
+export const PASSWORD_RULE_ERROR =
+  'Password must be at least 8 characters with a letter and a number'
+
 export function passwordStrength(password) {
   const value = String(password || '')
   const hasLetter = /[A-Za-z]/.test(value)
@@ -191,9 +199,7 @@ export function validateForgotPasswordForm(form) {
  */
 export function validateNewPasswordForm(form) {
   const errors = {}
-  if (!passwordStrength(form.password).ok) {
-    errors.password = 'Password must be at least 8 characters with a letter and a number'
-  }
+  if (!passwordStrength(form.password).ok) errors.password = PASSWORD_RULE_ERROR
   if (form.password !== form.confirm_password) errors.confirm_password = 'Passwords do not match'
   return errors
 }

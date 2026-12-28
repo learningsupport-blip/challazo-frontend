@@ -1,11 +1,16 @@
 import { useState } from 'react'
 import { ACCESS_ERROR, ACCESS_ERROR_MESSAGES, accessApi } from '../../../api/access'
-import { authErrorCode } from '../../../api/authErrors'
+import { authErrorCode, weakPasswordMessage } from '../../../api/authErrors'
 import { useAsync } from '../../../hooks/useAsync'
 import { useAuth } from '../../../hooks/useAuth'
 import { queryKeys } from '../../../lib/queryKeys'
 import { ROLES } from '../../../utils/constants'
-import { isEmail } from '../../../utils/validators'
+import {
+  PASSWORD_RULE_ERROR,
+  PASSWORD_RULE_HINT,
+  isEmail,
+  passwordStrength,
+} from '../../../utils/validators'
 import { WRAP_APP } from '../../../components/drop/theme'
 import PageHeader from '../../../components/layout/PageHeader'
 import Alert from '../../../components/ui/Alert'
@@ -17,8 +22,6 @@ import Icon from '../../../components/ui/Icon'
 import Input, { PasswordInput, Select } from '../../../components/ui/Input'
 import Modal from '../../../components/ui/Modal'
 import { LoadingBlock } from '../../../components/ui/Spinner'
-
-const PASSWORD_MIN = 8
 
 const EMPTY_FORM = {
   first_name: '',
@@ -38,9 +41,7 @@ function validate(form, { editing, roleLocked }) {
   if (!form.last_name.trim()) errors.last_name = 'Last name is required'
   if (!editing) {
     if (!isEmail(form.email.trim())) errors.email = 'Enter a valid email'
-    if (form.password.length < PASSWORD_MIN) {
-      errors.password = `Password must be at least ${PASSWORD_MIN} characters`
-    }
+    if (!passwordStrength(form.password).ok) errors.password = PASSWORD_RULE_ERROR
   }
   if (!roleLocked && !form.role_id) errors.role_id = 'Choose a role'
   return errors
@@ -220,6 +221,8 @@ export default function AccessUsersPage() {
           ...current,
           email: 'That email is already registered.',
         }))
+      } else if (weakPasswordMessage(err)) {
+        setErrors((current) => ({ ...current, password: weakPasswordMessage(err) }))
       } else if (code === ACCESS_ERROR.ROLE_NOT_FOUND) {
         // Deleted since the dropdown loaded: drop it and refetch the list.
         setForm((current) => ({ ...current, role_id: '' }))
@@ -407,7 +410,7 @@ export default function AccessUsersPage() {
               value={form.password}
               onChange={update('password')}
               error={errors.password}
-              hint={`At least ${PASSWORD_MIN} characters. Share it with the person securely.`}
+              hint={`${PASSWORD_RULE_HINT}. Share it with the person securely.`}
             />
           )}
           {roleLocked ? (

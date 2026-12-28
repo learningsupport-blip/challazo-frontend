@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { authApi } from '../../api/auth'
+import { weakPasswordMessage } from '../../api/authErrors'
+import { PASSWORD_RULE_HINT, passwordStrength } from '../../utils/validators'
 import { clearCsrfToken } from '../../api/client'
 import { useAuth } from '../../hooks/useAuth'
 import PageHeader from '../../components/layout/PageHeader'
@@ -24,6 +26,8 @@ export default function ChangePasswordPage() {
   const [loading, setLoading] = useState(false)
   const [success, setSuccess] = useState('')
   const [submitError, setSubmitError] = useState('')
+  // The backend's reason for refusing the new password (400 WEAK_PASSWORD).
+  const [newPasswordError, setNewPasswordError] = useState('')
 
   useEffect(
     () => () => {
@@ -32,10 +36,10 @@ export default function ChangePasswordPage() {
     [],
   )
 
+  // The backend's rule (400 WEAK_PASSWORD otherwise): 8+ characters with a
+  // letter and a number.
   const passwordsMatch =
-    form.new_password.length >= 6 &&
-    form.confirm_new_password.length >= 6 &&
-    form.new_password === form.confirm_new_password
+    passwordStrength(form.new_password).ok && form.new_password === form.confirm_new_password
   const canSubmit = form.current_password.length > 0 && passwordsMatch
   const confirmError =
     form.confirm_new_password && form.new_password !== form.confirm_new_password
@@ -45,6 +49,7 @@ export default function ChangePasswordPage() {
   const update = (key) => (event) => {
     setForm((current) => ({ ...current, [key]: event.target.value }))
     setSubmitError('')
+    if (key === 'new_password') setNewPasswordError('')
   }
 
   const handleSubmit = async (event) => {
@@ -62,7 +67,9 @@ export default function ChangePasswordPage() {
         navigate('/login', { replace: true, state: { passwordChanged: true } })
       }, 1500)
     } catch (error) {
-      setSubmitError(error.message || 'Unable to change your password. Please try again.')
+      const weak = weakPasswordMessage(error)
+      if (weak) setNewPasswordError(weak)
+      else setSubmitError(error.message || 'Unable to change your password. Please try again.')
       setLoading(false)
     }
   }
@@ -101,18 +108,19 @@ export default function ChangePasswordPage() {
             <PasswordInput
               label="New password"
               autoComplete="new-password"
-              minLength={6}
+              minLength={8}
               required
               value={form.new_password}
               onChange={update('new_password')}
-              hint="At least 6 characters"
+              error={newPasswordError}
+              hint={PASSWORD_RULE_HINT}
               disabled={loading || !!success}
             />
 
             <PasswordInput
               label="Confirm new password"
               autoComplete="new-password"
-              minLength={6}
+              minLength={8}
               required
               value={form.confirm_new_password}
               onChange={update('confirm_new_password')}

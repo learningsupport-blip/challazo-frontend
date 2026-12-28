@@ -6,6 +6,8 @@
  * rather than the message, which is free text and may change.
  */
 
+import { PASSWORD_RULE_ERROR } from '../utils/validators'
+
 export const AUTH_ERROR = {
   EMAIL_TAKEN: 'EMAIL_TAKEN',
   PHONE_TAKEN: 'PHONE_TAKEN',
@@ -41,6 +43,8 @@ export const AUTH_ERROR = {
   // Password reset only.
   ACCOUNT_NOT_FOUND: 'ACCOUNT_NOT_FOUND',
   ACCOUNT_DISABLED: 'ACCOUNT_DISABLED',
+  // A new password that breaks the rule (staff create, change password, reset).
+  WEAK_PASSWORD: 'WEAK_PASSWORD',
   PHONE_NOT_ON_FILE: 'PHONE_NOT_ON_FILE',
   IDENTIFIER_MISMATCH: 'IDENTIFIER_MISMATCH',
   PURPOSE_MISMATCH: 'PURPOSE_MISMATCH',
@@ -156,6 +160,16 @@ const FIELD_BY_CODE = {
   [AUTH_ERROR.CAMPUS_REQUIRED]: 'university_id',
   [AUTH_ERROR.CAMPUS_NOT_NIAT]: 'university_id',
   [AUTH_ERROR.BATCH_REQUIRED]: 'batch_id',
+}
+
+/**
+ * The backend's reason for refusing a new password (400 WEAK_PASSWORD, e.g.
+ * "Password must contain at least 1 letter and 1 number"), or '' for any other
+ * error. Shown under the password field.
+ */
+export function weakPasswordMessage(err) {
+  if (authErrorCode(err) !== AUTH_ERROR.WEAK_PASSWORD) return ''
+  return err?.data?.detail?.message || err?.message || PASSWORD_RULE_ERROR
 }
 
 /** Form field a failure should be reported against, or '' for form-level. */

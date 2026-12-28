@@ -20,6 +20,7 @@ import {
   authErrorCode,
   isDeadSessionError,
   passwordResetErrorMessage,
+  weakPasswordMessage,
 } from '../../api/authErrors'
 import { clearCsrfToken } from '../../api/client'
 import { useAuth } from '../../hooks/useAuth'
@@ -237,6 +238,13 @@ export default function ForgotPasswordPage() {
         : passwordResetErrorMessage(err, 'Could not reset your password.')
       if (isDeadSessionError(err)) {
         restart(message)
+        return
+      }
+      // 400 WEAK_PASSWORD (the backend once answered 422 here): its reason
+      // goes under the password, like the form's own check.
+      const weak = weakPasswordMessage(err)
+      if (weak) {
+        setErrors((prev) => ({ ...prev, password: weak }))
         return
       }
       // NOT_VERIFIED means the session disagrees with the badges on screen —
