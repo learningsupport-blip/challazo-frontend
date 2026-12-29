@@ -56,12 +56,6 @@ export const authApi = {
   registrationConfig: (options) => api.get('/auth/registration-config', options),
 
   /**
-   * Public: `{ use_auth_service }`, Super Admin's "Use new auth service". True
-   * sends sign-up and login to /auth-v2; otherwise they stay on /auth.
-   */
-  authMode: (options) => api.get('/auth-mode', options),
-
-  /**
    * Signed in, verification due (see `verification_due` on /auth/me): opens a
    * session for the account's own email and mobile. Answers with session_id,
    * email, mobile_number, email_required and mobile_required.
@@ -71,18 +65,6 @@ export const authApi = {
   /** Finish once every required channel is verified. Answers with the user profile. */
   verificationComplete: (sessionId) =>
     api.post('/auth/verification/complete', { session_id: sessionId }),
-
-  /** Log in; backend sets an HttpOnly session cookie and returns csrf_token. */
-  login: (payload) => api.post('/auth/login', payload),
-
-  /**
-   * CSRF token for cross-origin clients (Vercel → Cloud Run).
-   * document.cookie cannot read the API-domain csrf_token cookie.
-   */
-  csrf: (options) => api.get('/auth/csrf', options),
-
-  /** Clear the session cookie. */
-  logout: () => api.post('/auth/logout'),
 
   /** Change the authenticated user's password; the backend clears the session cookie. */
   changePassword: (payload) => api.post('/auth/change-password', payload),

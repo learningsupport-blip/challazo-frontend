@@ -6,7 +6,7 @@ import {
   onSessionExpired,
   setAuthV2Token,
 } from '../client'
-import { authV2Api, shouldUseOldLogin } from '../authV2'
+import { authV2Api, withLoginMessage } from '../authV2'
 
 // fetch is mocked: no test reaches a server.
 const json = (body, status = 200) =>
@@ -198,21 +198,23 @@ describe('authV2Api', () => {
   })
 })
 
-describe('shouldUseOldLogin', () => {
+describe('withLoginMessage', () => {
+  const UNAVAILABLE = "Sign-in isn't available right now. Try again in a few minutes."
   it.each([
-    ['wrong email or password', { code: 'INVALID_CREDENTIALS', status: 401 }, true],
-    ['service unreachable', { status: 0 }, true],
-    ['proxy not deployed', { status: 404 }, true],
-    ['server error', { status: 502 }, true],
-    ['auth service unavailable', { code: 'AUTH_SERVICE_UNAVAILABLE', status: 502 }, true],
-    ['auth service disabled', { code: 'AUTH_SERVICE_DISABLED', status: 503 }, true],
-    ['auth service timeout', { code: 'AUTH_SERVICE_TIMEOUT', status: 504 }, true],
-    ['not a student account', { code: 'AUTH_SERVICE_STUDENTS_ONLY', status: 403 }, true],
-    ['not linked to its Firebase account', { code: 'AUTH_SERVICE_NOT_LINKED', status: 409 }, true],
-    ['account disabled', { code: 'ACCOUNT_DISABLED', status: 403 }, false],
-    ['evaluator pending', { code: 'EVALUATOR_PENDING', status: 403 }, false],
-    ['bad request', { status: 422 }, false],
-  ])('%s → %s', (_, err, expected) => {
-    expect(shouldUseOldLogin(err)).toBe(expected)
+    ['AUTH_SERVICE_UNAVAILABLE', UNAVAILABLE],
+    ['AUTH_SERVICE_DISABLED', UNAVAILABLE],
+    ['AUTH_SERVICE_TIMEOUT', UNAVAILABLE],
+    ['AUTH_SERVICE_NOT_LINKED', "This account isn't ready to sign in yet. Contact your admin."],
+    ['ACCOUNT_DISABLED', 'This account is disabled. Contact your admin for help.'],
+    ['EVALUATOR_PENDING', expect.stringMatching(/waiting for admin approval/)],
+  ])('%s', (code, message) => {
+    expect(withLoginMessage(Object.assign(new Error('raw'), { code }))).toMatchObject({ message })
+  })
+
+  it('leaves a wrong password as the service said it', () => {
+    const err = Object.assign(new Error('Invalid email or password'), {
+      code: 'INVALID_CREDENTIALS',
+    })
+    expect(withLoginMessage(err).message).toBe('Invalid email or password')
   })
 })

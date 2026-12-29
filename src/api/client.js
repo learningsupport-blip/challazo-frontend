@@ -375,9 +375,9 @@ export async function request(path, options = {}) {
       notifySessionExpired(path)
     }
 
-    // A new-service staff session whose email belongs to a Firebase account
-    // that is not linked to it yet: the backend refuses it on every call. Drop
-    // it and sign out, so the next login uses the existing one.
+    // A staff session whose email belongs to a Firebase account that is not
+    // linked to it yet: the backend refuses it on every call. Drop it and
+    // sign out.
     if (
       res.status === 409 &&
       !anonymous &&
