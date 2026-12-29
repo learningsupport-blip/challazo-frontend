@@ -38,22 +38,6 @@ export const authApi = {
     api.post('/auth/register/evaluator/complete', payload),
 
   /**
-   * Open a password-reset session for an existing account.
-   *
-   * Unlike register/start, this takes BOTH identifiers in one call and binds
-   * them together — the session it returns has purpose "password_reset", and
-   * the register endpoints reject it with PURPOSE_MISMATCH. 30-minute TTL.
-   */
-  forgotPasswordStart: (payload) => api.post('/auth/forgot-password/start', payload),
-
-  /**
-   * Set the new password on a reset session whose email and mobile are both
-   * verified. Sets no login cookies and revokes existing sessions, so the
-   * caller must clear local auth state and send the user to sign in.
-   */
-  forgotPasswordReset: (payload) => api.post('/auth/forgot-password/reset', payload),
-
-  /**
    * First-login profile for an account Super Admin created. Binds BOTH
    * identifiers at once and opens a fresh session each call, so a changed
    * mobile number means calling it again and re-running both checks. Signed-in

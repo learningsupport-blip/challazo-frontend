@@ -40,12 +40,11 @@ export const AUTH_ERROR = {
   // Post-login verification popup.
   VERIFICATION_NOT_REQUIRED: 'VERIFICATION_NOT_REQUIRED',
   ALREADY_VERIFIED: 'ALREADY_VERIFIED',
-  // Password reset only.
+  // Password reset and login.
   ACCOUNT_NOT_FOUND: 'ACCOUNT_NOT_FOUND',
   ACCOUNT_DISABLED: 'ACCOUNT_DISABLED',
   // A new password that breaks the rule (staff create, change password, reset).
   WEAK_PASSWORD: 'WEAK_PASSWORD',
-  PHONE_NOT_ON_FILE: 'PHONE_NOT_ON_FILE',
   IDENTIFIER_MISMATCH: 'IDENTIFIER_MISMATCH',
   PURPOSE_MISMATCH: 'PURPOSE_MISMATCH',
   // Sign-up V2: the product dropdown.
@@ -178,26 +177,25 @@ export function authErrorField(err) {
 }
 
 /**
- * Password reset says some of these differently.
+ * Password reset (the auth service, email code only) says some of these
+ * differently.
  *
  * The shared copy talks about "your registration session" and "creating your
  * account", which is wrong for someone who already has one. Only the codes
  * that need different words appear here; everything else falls through to the
- * shared map.
+ * shared map. Start and send-otp allow one code a minute and five an hour per
+ * email (429 RESEND_COOLDOWN / RATE_LIMITED).
  */
 const RESET_MESSAGES = {
   [AUTH_ERROR.ACCOUNT_NOT_FOUND]: 'No account found with this email address.',
-  [AUTH_ERROR.PHONE_NOT_ON_FILE]:
-    'This account has no mobile number on file, so it cannot be reset here. Contact support.',
-  [AUTH_ERROR.NOT_VERIFIED]:
-    'Verify your email and mobile number before setting a new password.',
-  [AUTH_ERROR.IDENTIFIER_MISMATCH]:
-    'These details do not match the ones you verified. Start again.',
+  [AUTH_ERROR.ACCOUNT_DISABLED]:
+    'This account is disabled, so its password cannot be reset. Contact support.',
+  [AUTH_ERROR.RATE_LIMITED]:
+    'Too many codes for this email. You can ask for 5 codes an hour, so try again later.',
+  [AUTH_ERROR.NOT_VERIFIED]: 'Verify your email before setting a new password.',
   [AUTH_ERROR.PURPOSE_MISMATCH]: 'That link is for a different flow. Start again.',
   [AUTH_ERROR.EMAIL_MISMATCH]:
     'This email no longer matches your reset session. Start again.',
-  [AUTH_ERROR.PHONE_MISMATCH]:
-    'This mobile number no longer matches your reset session. Start again.',
   [AUTH_ERROR.SESSION_NOT_FOUND]: 'Your reset session is no longer available. Start again.',
   [AUTH_ERROR.SESSION_EXPIRED]:
     'Your reset session has expired. Reset sessions last 30 minutes — start again.',
@@ -205,6 +203,9 @@ const RESET_MESSAGES = {
 
 /** Human-readable text for a password-reset failure. */
 export function passwordResetErrorMessage(err, fallback = 'Something went wrong. Try again.') {
+  if (authErrorCode(err) === AUTH_ERROR.RESEND_COOLDOWN) {
+    return `A code was sent to this email less than a minute ago. Wait ${resendCooldownSeconds(err)} seconds and try again.`
+  }
   return RESET_MESSAGES[authErrorCode(err)] || authErrorMessage(err, fallback)
 }
 
@@ -216,7 +217,6 @@ const DEAD_SESSION_CODES = [
   AUTH_ERROR.SESSION_EXPIRED,
   AUTH_ERROR.SESSION_NOT_FOUND,
   AUTH_ERROR.PURPOSE_MISMATCH,
-  AUTH_ERROR.IDENTIFIER_MISMATCH,
 ]
 
 /** Should the reset flow throw this session away and restart from step one? */
