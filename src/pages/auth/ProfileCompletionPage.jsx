@@ -9,32 +9,34 @@ import Button from '../../components/ui/Button'
 import Input from '../../components/ui/Input'
 import { LoadingBlock } from '../../components/ui/Spinner'
 import { authApi } from '../../api/auth'
-import { hasAuthV2Session, refreshAuthV2Session } from '../../api/client'
+import { refreshAuthV2Session } from '../../api/client'
 import { AUTH_ERROR, authErrorCode, authErrorField, authErrorMessage } from '../../api/authErrors'
 import { useAuth } from '../../hooks/useAuth'
 import { useRegistrationConfig } from '../../hooks/useRegistrationConfig'
-import { VERIFY, useRegistrationVerification } from '../../hooks/useRegistrationVerification'
-import { RECAPTCHA_CONTAINER_ID } from '../../lib/firebasePhone'
+import { useRegistrationVerification } from '../../hooks/useRegistrationVerification'
 import { homePath } from '../../utils/access'
 import { ROLES, VERIFICATION_GROUPS } from '../../utils/constants'
 import { trackEvent } from '../../lib/logrocket'
 
 /** Messages that read wrongly here: this person already has an account. */
 const PROFILE_MESSAGES = {
-  [AUTH_ERROR.NOT_VERIFIED]: 'Verify your email and mobile number before saving your profile.',
+  [AUTH_ERROR.NOT_VERIFIED]: 'Verify your email before saving your profile.',
   [AUTH_ERROR.EMAIL_MISMATCH]: 'This must be the email address you sign in with.',
-  [AUTH_ERROR.SESSION_EXPIRED]: 'Your verification expired. Verify your email and mobile again.',
-  [AUTH_ERROR.SESSION_NOT_FOUND]: 'Your verification expired. Verify your email and mobile again.',
+  [AUTH_ERROR.IDENTIFIER_MISMATCH]: 'Verify your email again.',
+  [AUTH_ERROR.SESSION_EXPIRED]: 'Your verification expired. Verify your email again.',
+  [AUTH_ERROR.SESSION_NOT_FOUND]: 'Your verification expired. Verify your email again.',
 }
+
+/** Codes meaning the email check is gone: verify it again on a new session. */
+const VERIFY_AGAIN_CODES = [
+  AUTH_ERROR.SESSION_EXPIRED,
+  AUTH_ERROR.SESSION_NOT_FOUND,
+  AUTH_ERROR.NOT_VERIFIED,
+  AUTH_ERROR.IDENTIFIER_MISMATCH,
+]
 
 const profileMessage = (err, fallback) =>
   PROFILE_MESSAGES[authErrorCode(err)] || authErrorMessage(err, fallback)
-
-/** "email and mobile number", "email", "mobile number" — whichever are switched on. */
-function channelsText(emailRequired, phoneRequired) {
-  if (emailRequired && phoneRequired) return 'email and mobile number'
-  return emailRequired ? 'email' : 'mobile number'
-}
 
 /**
  * First-login setup at /complete-profile for accounts Super Admin created
@@ -42,15 +44,13 @@ function channelsText(emailRequired, phoneRequired) {
  * role screens — because the API answers everything else with
  * PROFILE_INCOMPLETE; Layout sends any other page here until it is done.
  *
- * Same email OTP + Firebase Phone Auth checks as registration, but the session
- * comes from /auth/profile/start, which binds the sign-in email and the mobile
- * together. So the mobile is entered first, and changing it after a check has
- * started opens a new session and both checks run again.
+ * Email code only: /auth/profile/start opens a session for the sign-in email,
+ * then the email OTP, then /auth/profile/complete with the mobile number (a
+ * plain field, not verified) and the employee ID.
  *
- * Which checks run comes from the Application Access group of the
- * registration config; Super Admin is never asked to verify. A channel that is
- * off loses its Verify step but is still collected and sent through start and
- * complete, stored as not verified.
+ * Whether the email code is asked comes from the Application Access group of
+ * the registration config; Super Admin is never asked to verify. With it off,
+ * the session is opened at save and the email is stored as not verified.
  */
 export default function ProfileCompletionPage() {
   const { user } = useAuth()
@@ -73,18 +73,12 @@ function StaffProfileCompletion({ user }) {
     )
   }
   const superAdmin = user?.role === ROLES.SUPER_ADMIN
-  return (
-    <ProfileCompletionForm
-      emailRequired={!superAdmin && config.emailRequired}
-      phoneRequired={!superAdmin && config.phoneRequired}
-    />
-  )
+  return <ProfileCompletionForm emailRequired={!superAdmin && config.emailRequired} />
 }
 
-function ProfileCompletionForm({ emailRequired, phoneRequired }) {
+function ProfileCompletionForm({ emailRequired }) {
   const navigate = useNavigate()
   const { user, refresh, logout } = useAuth()
-  const anyRequired = emailRequired || phoneRequired
 
   const [form, setForm] = useState({ country_code: '+91', mobile_national: '', employee_id: '' })
   const [errors, setErrors] = useState({})
@@ -93,9 +87,9 @@ function ProfileCompletionForm({ emailRequired, phoneRequired }) {
 
   const verification = useRegistrationVerification({
     emailRequired,
-    phoneRequired,
-    startSession: async ({ email, mobile }) => {
-      const data = await authApi.profileStart({ email, mobile_number: mobile })
+    phoneRequired: false,
+    startSession: async ({ email }) => {
+      const data = await authApi.profileStart({ email })
       return data?.session_id
     },
     // Always the sign-in address: the backend refuses any other (EMAIL_MISMATCH).
@@ -108,20 +102,11 @@ function ProfileCompletionForm({ emailRequired, phoneRequired }) {
   const employeeId = form.employee_id.trim()
   const canSubmit = verification.phoneReady && verification.bothVerified && !!employeeId && !saving
 
-  const startedChecks =
-    verification.phoneState !== VERIFY.IDLE || verification.emailState !== VERIFY.IDLE
-
   const update = (key) => (event) => {
     const value = key === 'employee_id' ? event.target.value.toUpperCase() : event.target.value
     setForm((current) => ({ ...current, [key]: value }))
     setErrors((prev) => ({ ...prev, [key]: undefined }))
     setSubmitError('')
-    // A new number needs a new session, and that session's checks start from
-    // nothing — so both rows go back to Verify, not just the mobile.
-    if ((key === 'mobile_national' || key === 'country_code') && startedChecks) {
-      verification.restartPhoneVerification()
-      verification.resetEmailVerification()
-    }
   }
 
   const handleSubmit = async (event) => {
@@ -135,7 +120,7 @@ function ProfileCompletionForm({ emailRequired, phoneRequired }) {
       return
     }
     if (!verification.bothVerified) {
-      setSubmitError(`Verify your ${channelsText(emailRequired, phoneRequired)} before saving your profile.`)
+      setSubmitError('Verify your email before saving your profile.')
       return
     }
 
@@ -149,25 +134,17 @@ function ProfileCompletionForm({ emailRequired, phoneRequired }) {
         mobile_number: verification.phoneE164,
         employee_id: employeeId,
       })
-      // A new-service session's token still says profile_completed: false
-      // (the auth service refuses most calls until it changes), so get a new
-      // one before reading the user again.
-      if (hasAuthV2Session()) await refreshAuthV2Session()
+      // The token still says profile_completed: false (the auth service
+      // refuses most calls until it changes), so get a new one before reading
+      // the user again.
+      await refreshAuthV2Session()
       // profile_completed is now true and permissions are filled in, so
       // homePath() gives the real first screen (/admin, /super-admin, …).
       const me = await refresh()
       trackEvent('Profile Completed', { role: me?.role || '' })
       navigate(homePath(me), { replace: true })
     } catch (err) {
-      const code = authErrorCode(err)
-      if (
-        code === AUTH_ERROR.SESSION_EXPIRED ||
-        code === AUTH_ERROR.SESSION_NOT_FOUND ||
-        code === AUTH_ERROR.NOT_VERIFIED
-      ) {
-        verification.restartPhoneVerification()
-        verification.resetEmailVerification()
-      }
+      if (VERIFY_AGAIN_CODES.includes(authErrorCode(err))) verification.restartEmailVerification()
       const field = authErrorField(err)
       if (field) setErrors((prev) => ({ ...prev, [field]: profileMessage(err) }))
       else setSubmitError(profileMessage(err, 'Could not save your profile. Try again.'))
@@ -176,24 +153,12 @@ function ProfileCompletionForm({ emailRequired, phoneRequired }) {
   }
 
   const disabledReason = !verification.phoneReady
-    ? anyRequired
-      ? `Enter your mobile number, then verify your ${channelsText(emailRequired, phoneRequired)}.`
-      : 'Enter your mobile number to continue.'
+    ? 'Enter your mobile number to continue.'
     : !verification.bothVerified
-      ? `Verify your ${channelsText(emailRequired, phoneRequired)} to continue.`
+      ? 'Verify your email to continue.'
       : !employeeId
         ? 'Enter your employee ID to continue.'
         : ''
-
-  const mobileField = (
-    <MobileField
-      countryCode={form.country_code}
-      mobileNational={form.mobile_national}
-      onChange={update}
-      error={errors.mobile_national}
-      locked={verification.phoneState === VERIFY.VERIFIED}
-    />
-  )
 
   const emailField = (
     <Input
@@ -204,11 +169,7 @@ function ProfileCompletionForm({ emailRequired, phoneRequired }) {
       readOnly
       disabled
       error={errors.email}
-      hint={
-        !emailRequired || verification.phoneReady
-          ? 'The address you sign in with. It cannot be changed here.'
-          : 'The address you sign in with. Enter your mobile number first to verify it.'
-      }
+      hint="The address you sign in with. It cannot be changed here."
     />
   )
 
@@ -219,11 +180,9 @@ function ProfileCompletionForm({ emailRequired, phoneRequired }) {
           <h1>Complete your profile</h1>
           <p className="text-muted">
             Before you can use Challazo,{' '}
-            {phoneRequired
-              ? `verify your ${channelsText(emailRequired, phoneRequired)} and add your employee ID.`
-              : emailRequired
-                ? 'verify your email and add your mobile number and employee ID.'
-                : 'add your mobile number and employee ID.'}{' '}
+            {emailRequired
+              ? 'verify your email and add your mobile number and employee ID.'
+              : 'add your mobile number and employee ID.'}{' '}
             You only need to do this once.
           </p>
         </div>
@@ -231,28 +190,13 @@ function ProfileCompletionForm({ emailRequired, phoneRequired }) {
         <form className="stack-md" onSubmit={handleSubmit} noValidate>
           {submitError && <Alert variant="danger">{submitError}</Alert>}
 
-          {/* Mobile first: the verification session needs it before the
-              email code can be sent. A channel switched off keeps its field
-              and loses its Verify step. */}
-          {phoneRequired ? (
-            <OtpRow
-              label="Mobile"
-              state={verification.phoneState}
-              code={verification.phoneCode}
-              error={verification.phoneError}
-              cooldown={verification.phoneCooldown}
-              canStart={verification.phoneReady}
-              onCodeChange={verification.setPhoneCode}
-              sentTo={verification.phoneE164}
-              onVerify={verification.sendPhoneOtp}
-              onConfirm={verification.confirmPhoneOtp}
-              onResend={verification.sendPhoneOtp}
-              extra={mobileField}
-            />
-          ) : (
-            mobileField
-          )}
-          <div id={RECAPTCHA_CONTAINER_ID} />
+          {/* The mobile is a plain field: no code is sent to it. */}
+          <MobileField
+            countryCode={form.country_code}
+            mobileNational={form.mobile_national}
+            onChange={update}
+            error={errors.mobile_national}
+          />
 
           {emailRequired ? (
             <OtpRow
@@ -261,7 +205,7 @@ function ProfileCompletionForm({ emailRequired, phoneRequired }) {
               code={verification.emailCode}
               error={verification.emailError}
               cooldown={verification.emailCooldown}
-              canStart={verification.emailReady && verification.phoneReady}
+              canStart={verification.emailReady}
               onCodeChange={verification.setEmailCode}
               sentTo={verification.email}
               onVerify={verification.sendEmailOtp}

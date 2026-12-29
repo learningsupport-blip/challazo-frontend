@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import MobileField from './MobileField'
 import Alert from '../ui/Alert'
@@ -12,12 +12,11 @@ import { PRODUCT_CATEGORIES } from '../../api/products'
 import { batchesApi, universitiesApi } from '../../api/universities'
 import { useAsync } from '../../hooks/useAsync'
 import { useAuth } from '../../hooks/useAuth'
-import { useRegistrationVerification } from '../../hooks/useRegistrationVerification'
 import { queryKeys } from '../../lib/queryKeys'
 import { trackEvent } from '../../lib/logrocket'
 import { homePath } from '../../utils/access'
 import { COLLEGE_TYPES } from '../../utils/constants'
-import { validateStudentProfileForm } from '../../utils/validators'
+import { isE164, toE164, validateStudentProfileForm } from '../../utils/validators'
 
 /** Shown as the placeholder and an example under the field — not a rule. */
 const NIAT_ID_SAMPLE = 'N25H05F9974'
@@ -120,21 +119,20 @@ function StudentProfileFields() {
 
   const isNiat = (startCategory || user?.product_category) === PRODUCT_CATEGORIES.NIAT
 
-  // No code to confirm: the session is opened at save, with the number on screen.
-  const verification = useRegistrationVerification({
-    emailRequired: false,
-    phoneRequired: false,
-    startSession: async ({ mobile }) => {
-      const data = await authV2Api.studentProfileStart({ mobile_number: tenDigits(mobile) })
-      if (data?.product_category) setStartCategory(data.product_category)
-      return data?.session_id
-    },
-    // The sign-in email: the session only checks the mobile, but the hook keys on both.
-    email: user?.email || '',
-    countryCode: form.country_code,
-    mobileNational: form.mobile_national,
-    onFieldError: (field, message) => setErrors((prev) => ({ ...prev, [field]: message })),
-  })
+  // No code to confirm: the session is opened at save, for the number on
+  // screen, and reused while the number stays the same.
+  const sessionRef = useRef({ id: '', mobile: '' })
+  const phoneE164 = toE164(form.country_code, form.mobile_national)
+  const phoneReady = isE164(phoneE164)
+
+  const profileSession = async (mobile) => {
+    if (sessionRef.current.id && sessionRef.current.mobile === mobile) return sessionRef.current.id
+    const data = await authV2Api.studentProfileStart({ mobile_number: mobile })
+    if (data?.product_category) setStartCategory(data.product_category)
+    if (!data?.session_id) throw new Error('Could not save your profile. Try again.')
+    sessionRef.current = { id: data.session_id, mobile }
+    return data.session_id
+  }
 
   // NIAT campuses only (public list).
   const {
@@ -211,11 +209,11 @@ function StudentProfileFields() {
     setSaving(true)
     setSubmitError('')
     try {
-      // Reuses the session while it still has this number, else opens one.
-      const sessionId = await verification.ensureFullSession()
+      const mobile = tenDigits(phoneE164)
+      const sessionId = await profileSession(mobile)
       const saved = await authV2Api.studentProfileComplete({
         session_id: sessionId,
-        mobile_number: tenDigits(verification.phoneE164),
+        mobile_number: mobile,
         ...(isNiat
           ? {
               university_id: form.university_id,
@@ -236,7 +234,7 @@ function StudentProfileFields() {
         navigate(homePath(me), { replace: true })
         return
       }
-      if (DEAD_SESSION_CODES.includes(code)) verification.forgetSession()
+      if (DEAD_SESSION_CODES.includes(code)) sessionRef.current = { id: '', mobile: '' }
       if (code === AUTH_ERROR.UNKNOWN_UNIVERSITY || code === AUTH_ERROR.CAMPUS_NOT_NIAT) {
         setForm((current) => ({ ...current, university_id: '', batch_id: '' }))
         reloadCampuses({ force: true })
@@ -252,7 +250,7 @@ function StudentProfileFields() {
     }
   }
 
-  const disabledReason = !verification.phoneReady
+  const disabledReason = !phoneReady
     ? 'Enter your portal linked mobile number.'
     : fieldErrors.mobile_national
       ? 'Enter your 10-digit mobile number.'

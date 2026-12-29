@@ -37,14 +37,17 @@ export const authApi = {
     api.post('/auth/register/evaluator/complete', payload),
 
   /**
-   * First-login profile for an account Super Admin created. Binds BOTH
-   * identifiers at once and opens a fresh session each call, so a changed
-   * mobile number means calling it again and re-running both checks. Signed-in
+   * First-login profile for an account Super Admin created: `{ email }`, the
+   * sign-in email. Opens a fresh email code session each call. Signed-in
    * write: the client sends the CSRF header as usual.
    */
   profileStart: (payload) => api.post('/auth/profile/start', payload),
 
-  /** `{ session_id, email, mobile_number, employee_id }` once both checks pass. */
+  /**
+   * `{ session_id, email, mobile_number, employee_id }` once the email code is
+   * verified. The mobile is a plain field, not verified. 409 PHONE_TAKEN or
+   * EMPLOYEE_ID_TAKEN.
+   */
   profileComplete: (payload) => api.post('/auth/profile/complete', payload),
 
   /**
@@ -56,13 +59,13 @@ export const authApi = {
   registrationConfig: (options) => api.get('/auth/registration-config', options),
 
   /**
-   * Signed in, verification due (see `verification_due` on /auth/me): opens a
-   * session for the account's own email and mobile. Answers with session_id,
-   * email, mobile_number, email_required and mobile_required.
+   * Signed in, verification due (see `verification_due.email` on /auth/me):
+   * opens an email code session for the account's own email. Answers with
+   * session_id and email.
    */
   verificationStart: () => api.post('/auth/verification/start'),
 
-  /** Finish once every required channel is verified. Answers with the user profile. */
+  /** Finish once the email is verified. Answers with the user profile. */
   verificationComplete: (sessionId) =>
     api.post('/auth/verification/complete', { session_id: sessionId }),
 
