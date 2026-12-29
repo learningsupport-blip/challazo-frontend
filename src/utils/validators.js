@@ -112,8 +112,9 @@ export function validateStudentProfileForm(form, { niat = false } = {}) {
 }
 
 /**
- * Validate the evaluator registration form. Same verified-contact shape as the
- * student form, plus the employee ID and the corporate email domain.
+ * Validate the evaluator registration form: names, the employee ID, the
+ * corporate email domain, an Indian mobile number (exactly 10 digits, as the
+ * auth service takes it) and the password pair.
  * @returns {Record<string,string>} field -> error message (empty when valid)
  */
 export function validateEvaluatorForm(form) {
@@ -125,8 +126,9 @@ export function validateEvaluatorForm(form) {
     errors.employee_id = 'An employee ID is 9 characters starting with NW, like NW0003800'
   }
   if (!isNxtwaveEmail(form.email)) errors.email = 'Use your @nxtwave.co.in email address'
-  const phone = toE164(form.country_code, form.mobile_national)
-  if (!isE164(phone)) errors.mobile_national = 'Enter a valid mobile number'
+  if (!/^\d{10}$/.test(String(form.mobile_national || '').replace(/\s/g, ''))) {
+    errors.mobile_national = 'Enter a 10-digit mobile number'
+  }
   const strength = passwordStrength(form.password)
   if (!strength.ok) {
     errors.password = 'Password must be at least 8 characters with a letter and a number'

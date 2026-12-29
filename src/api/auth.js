@@ -30,13 +30,6 @@ export const authApi = {
   verifyPhoneToken: (payload) => api.post('/auth/verify-phone-token', payload),
 
   /**
-   * Finish evaluator registration on a session whose email and mobile are both
-   * verified. The account lands pending admin approval.
-   */
-  registerEvaluatorComplete: (payload) =>
-    api.post('/auth/register/evaluator/complete', payload),
-
-  /**
    * First-login profile for an account Super Admin created: `{ email }`, the
    * sign-in email. Opens a fresh email code session each call. Signed-in
    * write: the client sends the CSRF header as usual.

@@ -28,6 +28,22 @@ export const authV2Api = {
   registerComplete: (payload) =>
     api.post(`${V2}/register/complete`, payload, NO_AUTH_RETRY).then(adoptSession),
 
+  /**
+   * Creates a pending evaluator; no tokens (they sign in once approved). The
+   * backend saves the evaluator for admins too: 502 EVALUATOR_NOT_SAVED when
+   * it could not, which means "try again".
+   */
+  registerEvaluatorComplete: (payload) =>
+    api.post(`${V2}/register/evaluator/complete`, payload, NO_AUTH_RETRY),
+
+  /**
+   * Public: the auth service's own verification switches, per group
+   * (`student`, `evaluator`, `application_access`), the ones its sign-up
+   * enforces.
+   */
+  registrationConfig: (options) =>
+    api.get(`${V2}/registration-config`, { ...options, ...NO_AUTH_RETRY }),
+
   login: (payload) => api.post(`${V2}/login`, payload, NO_AUTH_RETRY).then(adoptSession),
 
   /** Revokes the refresh token. The local session is cleared even when this fails. */

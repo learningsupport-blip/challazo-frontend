@@ -15,6 +15,8 @@ export const queryKeys = {
   themes: 'themes:list',
   universities: 'universities:list',
   registrationConfig: 'auth:registration-config',
+  /** The auth service's own copy, which its sign-up enforces. */
+  authServiceRegistrationConfig: 'auth-v2:registration-config',
   /** One university's batches; there is deliberately no all-batches key. */
   universityBatches: (universityId) => `batches:university:${universityId}`,
   /** Public sign-up list (active, never General). */

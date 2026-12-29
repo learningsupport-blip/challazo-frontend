@@ -282,7 +282,10 @@ export function useRegistrationVerification({
     return bindSession({ mobile: phoneE164 })
   }
 
-  /** Re-bind both identifiers before the final submit; returns the live id. */
+  /**
+   * The session to submit with; returns the live id. Opens one for the email
+   * when no Verify step has (the email code switched off).
+   */
   const ensureFullSession = async () => {
     if (externalSessionId) return externalSessionId
     if (startSession) {
@@ -292,10 +295,12 @@ export function useRegistrationVerification({
       if (nothingRequired) return bindProfileSession()
       throw new Error('Verify your email again.')
     }
-    if (!emailReady || !phoneReady) {
-      throw new Error('Enter a valid email and mobile number before creating your account.')
+    if (!emailReady) {
+      fieldErrorRef.current?.('email', invalidEmailMessage)
+      throw new Error(`${invalidEmailMessage} before creating your account.`)
     }
-    return bindSession({ email, mobile: phoneE164 })
+    if (getSessionId() && sessionEmail === email) return getSessionId()
+    return bindSession({ email })
   }
 
   /**

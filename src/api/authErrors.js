@@ -59,6 +59,9 @@ export const AUTH_ERROR = {
   CAMPUS_NOT_NIAT: 'CAMPUS_NOT_NIAT',
   BATCH_REQUIRED: 'BATCH_REQUIRED',
   PROFILE_ALREADY_COMPLETE: 'PROFILE_ALREADY_COMPLETE',
+  // Evaluator sign-up: the auth service made the account, the backend could
+  // not save it for admins. Try again.
+  EVALUATOR_NOT_SAVED: 'EVALUATOR_NOT_SAVED',
   // Product Management (admin).
   PRODUCT_EXISTS: 'PRODUCT_EXISTS',
   GENERAL_PRODUCT_EXISTS: 'GENERAL_PRODUCT_EXISTS',
@@ -121,6 +124,7 @@ const MESSAGES = {
   [AUTH_ERROR.CAMPUS_NOT_NIAT]: 'Select a NIAT campus.',
   [AUTH_ERROR.BATCH_REQUIRED]: 'Select your batch.',
   [AUTH_ERROR.PROFILE_ALREADY_COMPLETE]: 'Your profile is already complete.',
+  [AUTH_ERROR.EVALUATOR_NOT_SAVED]: 'Your registration could not be saved. Please try again.',
   [AUTH_ERROR.PRODUCT_EXISTS]: 'A product with this name already exists.',
   [AUTH_ERROR.GENERAL_PRODUCT_EXISTS]: 'There is already a General product. Only one is allowed.',
   [AUTH_ERROR.GENERAL_PRODUCT_LOCKED]:

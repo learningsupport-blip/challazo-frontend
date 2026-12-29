@@ -9,11 +9,10 @@ import { MONO } from '../drop/theme'
 import MobileField from './MobileField'
 import OtpRow from './OtpRow'
 import PasswordFields from './PasswordFields'
-import { authApi } from '../../api/auth'
+import { authV2Api } from '../../api/authV2'
 import { AUTH_ERROR, authErrorCode, authErrorField, authErrorMessage } from '../../api/authErrors'
 import { useRegistrationConfig } from '../../hooks/useRegistrationConfig'
 import { VERIFY, useRegistrationVerification } from '../../hooks/useRegistrationVerification'
-import { RECAPTCHA_CONTAINER_ID } from '../../lib/firebasePhone'
 import { ROLES, VERIFICATION_GROUPS } from '../../utils/constants'
 import { isEmployeeId, isNxtwaveEmail, validateEvaluatorForm } from '../../utils/validators'
 import { trackEvent } from '../../lib/logrocket'
@@ -37,33 +36,40 @@ const INITIAL = {
 
 const PENDING_MESSAGE = 'Evaluator registration submitted.'
 
-/**
- * Evaluator self-registration — the student flow with an employee ID, a
- * corporate email domain, and an approval gate instead of a redirect to a
- * dashboard. Email and mobile verify independently against one registration
- * session, each binding only its own field.
- */
-/** What the disabled Create button asks for, given which channels are on. */
-function verifyPrompt(emailRequired, phoneRequired) {
-  if (emailRequired && phoneRequired) return 'Verify both email and mobile number to create your account.'
-  if (emailRequired) return 'Verify your email to create your account.'
-  if (phoneRequired) return 'Verify your mobile number to create your account.'
-  return 'Fill every required field and match the password rules.'
+/** Sign-up says these differently: only the email is verified here. */
+const SIGNUP_MESSAGES = {
+  [AUTH_ERROR.NOT_VERIFIED]: 'Verify your email before creating your account.',
+  [AUTH_ERROR.IDENTIFIER_MISMATCH]: 'This is not the email you verified. Verify it again.',
+  [AUTH_ERROR.SESSION_EXPIRED]: 'Your email verification expired. Verify your email again.',
+  [AUTH_ERROR.SESSION_NOT_FOUND]: 'Your email verification expired. Verify your email again.',
 }
 
+/** Codes meaning the verified session is gone: verify the email again on a new one. */
+const DEAD_SESSION_CODES = [AUTH_ERROR.SESSION_EXPIRED, AUTH_ERROR.SESSION_NOT_FOUND]
+
+const signupMessage = (err, fallback) =>
+  SIGNUP_MESSAGES[authErrorCode(err)] || authErrorMessage(err, fallback)
+
 /**
- * Waits for the public registration config, then renders the form with it: a
- * channel switched off keeps its field but loses its Verify step.
+ * Waits for the auth service's registration config (the one its sign-up
+ * enforces), then renders the form: with the evaluator email code off, the
+ * email keeps its field but loses its Verify step.
  */
 export default function EvaluatorRegisterForm({ onSuccess }) {
-  const { ready, emailRequired, phoneRequired } = useRegistrationConfig(VERIFICATION_GROUPS.EVALUATOR)
+  const { ready, emailRequired } = useRegistrationConfig(VERIFICATION_GROUPS.EVALUATOR, {
+    authService: true,
+  })
   if (!ready) return <LoadingBlock label="Loading registration…" />
-  return (
-    <EvaluatorRegisterFormBody onSuccess={onSuccess} emailRequired={emailRequired} phoneRequired={phoneRequired} />
-  )
+  return <EvaluatorRegisterFormBody onSuccess={onSuccess} emailRequired={emailRequired} />
 }
 
-function EvaluatorRegisterFormBody({ onSuccess, emailRequired, phoneRequired }) {
+/**
+ * Evaluator self-registration on the auth service — the student flow with an
+ * employee ID, a corporate email domain, and an approval gate instead of a
+ * redirect to a dashboard. The email code only; the mobile number (Indian,
+ * 10 digits) is collected, not verified.
+ */
+function EvaluatorRegisterFormBody({ onSuccess, emailRequired }) {
   const navigate = useNavigate()
   const [form, setForm] = useState(INITIAL)
   const [errors, setErrors] = useState({})
@@ -72,8 +78,9 @@ function EvaluatorRegisterFormBody({ onSuccess, emailRequired, phoneRequired }) 
   const [result, setResult] = useState(null)
 
   const verification = useRegistrationVerification({
+    api: authV2Api,
     emailRequired,
-    phoneRequired,
+    phoneRequired: false,
     role: ROLES.EVALUATOR,
     email: form.email,
     countryCode: form.country_code,
@@ -106,16 +113,9 @@ function EvaluatorRegisterFormBody({ onSuccess, emailRequired, phoneRequired }) 
     setForm((current) => ({ ...current, [key]: value }))
     setErrors((prev) => ({ ...prev, [key]: undefined }))
     setSubmitError('')
-    // Editing an identifier drops only ITS OWN verification; the session is
-    // left alone so an in-flight OTP on the other channel still resolves.
+    // A new email needs a new code; the hook re-binds it on the next send.
     if (key === 'email' && verification.emailState === VERIFY.VERIFIED) {
       verification.resetEmailVerification()
-    }
-    if (
-      (key === 'mobile_national' || key === 'country_code') &&
-      verification.phoneState === VERIFY.VERIFIED
-    ) {
-      verification.resetPhoneVerification()
     }
   }
 
@@ -127,46 +127,51 @@ function EvaluatorRegisterFormBody({ onSuccess, emailRequired, phoneRequired }) 
     setLoading(true)
     setSubmitError('')
     try {
-      // With both channels verified the session already holds both
-      // identifiers, so its id is posted as-is — re-binding would only risk
-      // desynchronising it. A channel switched off was never bound by a Verify
-      // step, so the session is (re)opened with both identifiers first.
-      const sessionId =
-        emailRequired && phoneRequired
-          ? verification.getSessionId()
-          : await verification.ensureFullSession()
-      const data = await authApi.registerEvaluatorComplete({
+      // With the email verified, the session holds it: post its id as it is.
+      // With the email code off no Verify step opened one, so open it now.
+      const sessionId = emailRequired
+        ? verification.getSessionId()
+        : await verification.ensureFullSession()
+      const data = await authV2Api.registerEvaluatorComplete({
         session_id: sessionId,
         first_name: form.first_name.trim(),
         last_name: form.last_name.trim(),
         employee_id: form.employee_id.trim(),
         email: verification.email,
-        mobile_number: verification.phoneE164,
+        // The auth service takes the 10 digits only, without +91.
+        mobile_number: form.mobile_national.replace(/\s/g, ''),
         password: form.password,
         confirm_password: form.confirm_password,
       })
-      // Deliberately NOT refreshing AuthContext: the backend does set session
-      // cookies, but a pending evaluator is 403 on every evaluator route, and
-      // PublicOnlyRoute would bounce an authenticated user straight off this
-      // page to that 403 — throwing away the message they need to read.
+      // No tokens: a pending evaluator signs in once an admin approves them.
       setResult(data || {})
       trackEvent('Evaluator Registered')
       onSuccess?.(data)
     } catch (err) {
       const code = authErrorCode(err)
-      if (code === AUTH_ERROR.EMAIL_MISMATCH) {
+      if (DEAD_SESSION_CODES.includes(code)) {
+        verification.forgetSession()
+        if (!emailRequired) {
+          // Nothing to verify: the next press opens a new session by itself.
+          setSubmitError('Your session expired. Select Complete registration again.')
+          return
+        }
+      } else if (
+        code === AUTH_ERROR.EMAIL_MISMATCH ||
+        code === AUTH_ERROR.IDENTIFIER_MISMATCH ||
+        code === AUTH_ERROR.NOT_VERIFIED
+      ) {
+        // The server disagrees that this email is verified: verify it again.
         verification.restartEmailVerification()
-      } else if (code === AUTH_ERROR.PHONE_MISMATCH) {
-        verification.restartPhoneVerification()
-      } else if (code === AUTH_ERROR.NOT_VERIFIED) {
-        // The server disagrees that this session is verified, so the green
-        // badges are stale. Drop both to re-block submit and force a re-verify.
-        verification.resetEmailVerification()
-        verification.resetPhoneVerification()
       }
-      const field = authErrorField(err)
-      if (field) setErrors((prev) => ({ ...prev, [field]: authErrorMessage(err) }))
-      else setSubmitError(authErrorMessage(err, 'Registration failed. Please try again.'))
+      // EVALUATOR_NOT_SAVED keeps the form as it is, so Complete registration
+      // can simply be pressed again.
+      const field =
+        code === AUTH_ERROR.NOT_VERIFIED || code === AUTH_ERROR.IDENTIFIER_MISMATCH
+          ? 'email'
+          : authErrorField(err)
+      if (field) setErrors((prev) => ({ ...prev, [field]: signupMessage(err) }))
+      else setSubmitError(signupMessage(err, 'Registration failed. Please try again.'))
     } finally {
       setLoading(false)
     }
@@ -188,19 +193,11 @@ function EvaluatorRegisterFormBody({ onSuccess, emailRequired, phoneRequired }) 
 
   const disabledReason = !canSubmit
     ? !verification.bothVerified
-      ? verifyPrompt(emailRequired, phoneRequired)
-      : 'Fill every required field and match the password rules.'
+      ? 'Verify your email to create your account.'
+      : form.mobile_national && fieldErrors.mobile_national
+        ? 'Enter your 10-digit mobile number.'
+        : 'Fill every required field and match the password rules.'
     : ''
-
-  const mobileField = (
-    <MobileField
-      countryCode={form.country_code}
-      mobileNational={form.mobile_national}
-      onChange={update}
-      error={errors.mobile_national}
-      locked={verification.phoneState === VERIFY.VERIFIED}
-    />
-  )
 
   const emailField = (
     <Input
@@ -282,8 +279,8 @@ function EvaluatorRegisterFormBody({ onSuccess, emailRequired, phoneRequired }) 
         </p>
       </div>
 
-      {/* Each channel switched on verifies independently and must be green
-          before submit; a channel switched off is collected, never verified. */}
+      {/* With the email code on, it must be green before submit; off, the
+          email is collected, never verified. */}
       {emailRequired ? (
         <OtpRow
           label="Email"
@@ -303,25 +300,14 @@ function EvaluatorRegisterFormBody({ onSuccess, emailRequired, phoneRequired }) 
         emailField
       )}
 
-      {phoneRequired ? (
-        <OtpRow
-          label="Mobile"
-          state={verification.phoneState}
-          code={verification.phoneCode}
-          error={verification.phoneError}
-          cooldown={verification.phoneCooldown}
-          canStart={verification.phoneReady}
-          onCodeChange={verification.setPhoneCode}
-          sentTo={verification.phoneE164}
-          onVerify={verification.sendPhoneOtp}
-          onConfirm={verification.confirmPhoneOtp}
-          onResend={verification.sendPhoneOtp}
-          extra={mobileField}
-        />
-      ) : (
-        mobileField
-      )}
-      <div id={RECAPTCHA_CONTAINER_ID} />
+      {/* A plain field: no code is sent to it. Indian numbers only. */}
+      <MobileField
+        countryCode={form.country_code}
+        mobileNational={form.mobile_national}
+        onChange={update}
+        error={errors.mobile_national}
+        countryFixed
+      />
 
       <PasswordFields
         password={form.password}
