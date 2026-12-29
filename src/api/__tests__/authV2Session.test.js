@@ -102,26 +102,7 @@ describe('API client: new-service session', () => {
     unsubscribe()
   })
 
-  it('drops the session and signs out when the backend says it is not linked', async () => {
-    setAuthV2Token('abc')
-    const expired = vi.fn()
-    const unsubscribe = onSessionExpired(expired)
-    fetchMock.mockResolvedValueOnce(
-      json({ detail: { code: 'AUTH_SERVICE_NOT_LINKED', message: 'Not linked' } }, 409),
-    )
-
-    await expect(api.get('/admin/overview')).rejects.toMatchObject({
-      status: 409,
-      code: 'AUTH_SERVICE_NOT_LINKED',
-    })
-
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(hasAuthV2Session()).toBe(false)
-    expect(expired).toHaveBeenCalledTimes(1)
-    unsubscribe()
-  })
-
-  it('leaves the session alone on any other 409', async () => {
+  it('leaves the session alone on a 409', async () => {
     setAuthV2Token('abc')
     fetchMock.mockResolvedValueOnce(json({ detail: { code: 'EMAIL_TAKEN' } }, 409))
 
@@ -251,7 +232,6 @@ describe('withLoginMessage', () => {
     ['AUTH_SERVICE_UNAVAILABLE', UNAVAILABLE],
     ['AUTH_SERVICE_DISABLED', UNAVAILABLE],
     ['AUTH_SERVICE_TIMEOUT', UNAVAILABLE],
-    ['AUTH_SERVICE_NOT_LINKED', "This account isn't ready to sign in yet. Contact your admin."],
     ['ACCOUNT_DISABLED', 'This account is disabled. Contact your admin for help.'],
     ['EVALUATOR_PENDING', expect.stringMatching(/waiting for admin approval/)],
   ])('%s', (code, message) => {

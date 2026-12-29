@@ -80,8 +80,6 @@ csrfTokenMemory = readSessionCsrf()
  */
 const AUTH_V2_REFRESH_PATH = '/auth-v2/refresh'
 const AUTH_V2_MARKER_KEY = 'auth_v2_session'
-/** Same code authV2.js exports; kept here so the client does not import its callers. */
-const AUTH_SERVICE_NOT_LINKED = 'AUTH_SERVICE_NOT_LINKED'
 
 let authV2Token = null
 /** One refresh at a time: a dashboard's requests all 401 together. */
@@ -372,19 +370,6 @@ export async function request(path, options = {}) {
     // present, JWT stale). 403 is deliberately excluded: that is a CSRF or a
     // role check, and neither means the session is dead.
     if (res.status === 401 && !anonymous && !skipAuthRetry && !isSignOutPath(path)) {
-      notifySessionExpired(path)
-    }
-
-    // A staff session whose email belongs to a Firebase account that is not
-    // linked to it yet: the backend refuses it on every call. Drop it and
-    // sign out.
-    if (
-      res.status === 409 &&
-      !anonymous &&
-      hasAuthV2Session() &&
-      data?.detail?.code === AUTH_SERVICE_NOT_LINKED
-    ) {
-      clearAuthV2Session()
       notifySessionExpired(path)
     }
 

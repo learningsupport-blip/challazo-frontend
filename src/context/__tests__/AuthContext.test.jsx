@@ -86,16 +86,6 @@ describe('Auth context: on load', () => {
     expect(authV2Api.me).toHaveBeenCalled()
     expect(hasAuthV2Session()).toBe(true)
   })
-
-  it('drops a restored staff session the backend says is not linked', async () => {
-    setAuthV2Token('abc')
-    authV2Api.me.mockResolvedValue({ email: 'staff@nxtwave.co.in', role: 'admin' })
-    authApi.me.mockRejectedValue(apiError(409, 'AUTH_SERVICE_NOT_LINKED'))
-
-    await renderProvider()
-
-    expect(hasAuthV2Session()).toBe(false)
-  })
 })
 
 describe('Auth context: login', () => {
@@ -164,21 +154,6 @@ describe('Auth context: login', () => {
         'Your evaluator account is waiting for admin approval. You can sign in once it is approved.',
     })
     expect(hasAuthV2Session()).toBe(false)
-  })
-
-  it('clears the session and explains when the backend says the account is not linked', async () => {
-    await renderProvider()
-    loginSucceeds()
-    authV2Api.me.mockResolvedValue({ email: ADMIN.email, role: 'super_admin' })
-    authApi.me.mockRejectedValue(apiError(409, 'AUTH_SERVICE_NOT_LINKED'))
-
-    await expect(ctx.login({ email: ADMIN.email, password: 'secret1' })).rejects.toMatchObject({
-      code: 'AUTH_SERVICE_NOT_LINKED',
-      message: "This account isn't ready to sign in yet. Contact your admin.",
-    })
-    expect(authV2Api.login).toHaveBeenCalledTimes(1)
-    expect(hasAuthV2Session()).toBe(false)
-    expect(screen.getByText('signed out')).toBeInTheDocument()
   })
 })
 

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { authApi } from '../api/auth'
-import { authV2Api, isAuthServiceNotLinked, withLoginMessage } from '../api/authV2'
+import { authV2Api, withLoginMessage } from '../api/authV2'
 import {
   ApiError,
   clearAuthV2Session,
@@ -29,8 +29,7 @@ export const AuthContext = createContext(null)
  * A student is read from the auth service. A staff user (Super Admin, Admin,
  * custom role, evaluator) is read from the backend's /auth/me with the same
  * token: Firestore owns their role, permissions, approval and profile, and the
- * auth service's copy can lag behind. That call is also where the backend
- * answers 409 AUTH_SERVICE_NOT_LINKED.
+ * auth service's copy can lag behind.
  */
 async function fetchMe() {
   const me = await authV2Api.me()
@@ -78,8 +77,6 @@ export function AuthProvider({ children }) {
   const dropUser = useCallback((err) => {
     // 401/403 simply means "not logged in".
     if (!(err instanceof ApiError)) throw err
-    // An account the backend will not take (not linked yet) is no use either.
-    if (isAuthServiceNotLinked(err)) clearAuthV2Session()
     clearCsrfToken()
     setUser(null)
     return null
@@ -176,13 +173,7 @@ export function AuthProvider({ children }) {
       await authV2Api.login(credentials).catch((err) => {
         throw withLoginMessage(err)
       })
-      const me = await loadUser().catch((err) => {
-        const dropped = dropUser(err)
-        // A staff account the backend will not take yet (409
-        // AUTH_SERVICE_NOT_LINKED): its session is cleared and the reason shown.
-        if (isAuthServiceNotLinked(err)) throw withLoginMessage(err)
-        return dropped
-      })
+      const me = await loadUser().catch(dropUser)
       // Prefetch starts before navigation so the destination page often hits a warm cache.
       if (me?.role && me.profile_completed !== false) prefetchForRole(me.role)
       if (me) trackEvent('Signed In', { role: me.role || '' })

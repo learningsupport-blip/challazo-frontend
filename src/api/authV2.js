@@ -88,15 +88,6 @@ export const authV2Api = {
     api.post(`${V2}/student-profile/complete`, payload).then(adoptSession),
 }
 
-/**
- * 409 from the backend on the first signed-in call after a login (its
- * /auth/me, for one): a staff account of the auth service whose email belongs
- * to a Firebase account that is not linked to it yet. The session is dropped.
- */
-export const AUTH_SERVICE_NOT_LINKED = 'AUTH_SERVICE_NOT_LINKED'
-
-export const isAuthServiceNotLinked = (err) => err?.code === AUTH_SERVICE_NOT_LINKED
-
 const SIGN_IN_UNAVAILABLE = "Sign-in isn't available right now. Try again in a few minutes."
 
 /**
@@ -111,7 +102,6 @@ const LOGIN_MESSAGES = {
   AUTH_SERVICE_UNAVAILABLE: SIGN_IN_UNAVAILABLE,
   AUTH_SERVICE_DISABLED: SIGN_IN_UNAVAILABLE,
   AUTH_SERVICE_TIMEOUT: SIGN_IN_UNAVAILABLE,
-  [AUTH_SERVICE_NOT_LINKED]: "This account isn't ready to sign in yet. Contact your admin.",
 }
 
 /** The error, with a clearer message for the codes above. */
