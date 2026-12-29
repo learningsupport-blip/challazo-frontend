@@ -69,45 +69,6 @@ export function toE164(countryCode, national) {
 }
 
 /**
- * Validate the student registration form (individual, verified contact).
- * @returns {Record<string,string>} field -> error message (empty when valid)
- */
-/** A College ID is plain text (any format), up to this many characters. */
-export const COLLEGE_ID_MAX_LENGTH = 50
-
-/**
- * @param {object} form
- * @param {{ nonNiat?: boolean }} [options] `nonNiat` when the selected
- *   university is Non NIAT: a College ID is required instead of a NIAT ID.
- */
-export function validateStudentForm(form, { nonNiat = false } = {}) {
-  const errors = {}
-  if (!required(form.first_name)) errors.first_name = 'First name is required'
-  if (!required(form.last_name)) errors.last_name = 'Last name is required'
-  if (!isEmail(form.email)) errors.email = 'Enter a valid email'
-  if (!required(form.university_id)) errors.university_id = 'Select your university'
-  else if (!required(form.batch_id)) errors.batch_id = 'Select your batch'
-  if (nonNiat) {
-    const collegeId = String(form.college_id || '').trim()
-    if (!collegeId) errors.college_id = 'College ID is required'
-    else if (collegeId.length > COLLEGE_ID_MAX_LENGTH) {
-      errors.college_id = `A College ID can be up to ${COLLEGE_ID_MAX_LENGTH} characters`
-    }
-  } else if (!required(form.niat_id)) {
-    // Required only. No length or shape rule: the backend decides what it accepts.
-    errors.niat_id = 'NIAT ID is required'
-  }
-  const phone = toE164(form.country_code, form.mobile_national)
-  if (!isE164(phone)) errors.mobile_national = 'Enter a valid mobile number'
-  const strength = passwordStrength(form.password)
-  if (!strength.ok) {
-    errors.password = 'Password must be at least 8 characters with a letter and a number'
-  }
-  if (form.password !== form.confirm_password) errors.confirm_password = 'Passwords do not match'
-  return errors
-}
-
-/**
  * Validate the short (V2) student sign-up: name, email, the NxtWave question,
  * the product when the answer is Yes, and the password pair. Mobile, campus,
  * batch and IDs come later, on the first-login profile.
@@ -136,15 +97,11 @@ export function validateStudentSignupForm(form) {
  * a NIAT product also needs campus, batch and NIAT ID.
  * @returns {Record<string,string>} field -> error message (empty when valid)
  */
-export function validateStudentProfileForm(form, { niat = false, tenDigits = false } = {}) {
+export function validateStudentProfileForm(form, { niat = false } = {}) {
   const errors = {}
-  if (tenDigits) {
-    // The new auth service takes Indian numbers only, as exactly 10 digits.
-    if (!/^\d{10}$/.test(String(form.mobile_national || '').replace(/\s/g, ''))) {
-      errors.mobile_national = 'Enter a 10-digit mobile number'
-    }
-  } else if (!isE164(toE164(form.country_code, form.mobile_national))) {
-    errors.mobile_national = 'Enter a valid mobile number'
+  // The auth service takes Indian numbers only, as exactly 10 digits.
+  if (!/^\d{10}$/.test(String(form.mobile_national || '').replace(/\s/g, ''))) {
+    errors.mobile_national = 'Enter a 10-digit mobile number'
   }
   if (niat) {
     if (!required(form.university_id)) errors.university_id = 'Select your campus'
