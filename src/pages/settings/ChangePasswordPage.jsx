@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { authApi } from '../../api/auth'
+import { authV2Api } from '../../api/authV2'
 import { weakPasswordMessage } from '../../api/authErrors'
 import { PASSWORD_RULE_HINT, passwordStrength } from '../../utils/validators'
-import { clearCsrfToken } from '../../api/client'
+import { clearAuthV2Session, clearCsrfToken } from '../../api/client'
 import { useAuth } from '../../hooks/useAuth'
 import PageHeader from '../../components/layout/PageHeader'
 import Card, { CardBody } from '../../components/ui/Card'
@@ -59,10 +59,12 @@ export default function ChangePasswordPage() {
     setLoading(true)
     setSubmitError('')
     try {
-      const response = await authApi.changePassword(form)
+      const response = await authV2Api.changePassword(form)
       clearCsrfToken()
       setSuccess(response?.message || 'Password changed successfully. Redirecting to sign in…')
       redirectTimerRef.current = setTimeout(() => {
+        // The auth service signed every session out: drop this one here too.
+        clearAuthV2Session()
         setUser(null)
         navigate('/login', { replace: true, state: { passwordChanged: true } })
       }, 1500)

@@ -198,6 +198,53 @@ describe('authV2Api', () => {
   })
 })
 
+describe('authV2Api.changePassword', () => {
+  const BODY = { current_password: 'old1pass', new_password: 'new1pass', confirm_new_password: 'new1pass' }
+
+  it('posts to /auth-v2/change-password with the Bearer token', async () => {
+    setAuthV2Token('t1')
+    fetchMock.mockResolvedValueOnce(json({ message: 'Password changed successfully. Please log in again.' }))
+
+    await authV2Api.changePassword(BODY)
+
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/auth-v2\/change-password$/)
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual(BODY)
+    expect(headerOf(fetchMock.mock.calls[0], 'Authorization')).toBe('Bearer t1')
+  })
+
+  it('treats a wrong current password as an answer: no refresh, no sign-out', async () => {
+    setAuthV2Token('t1')
+    const expired = vi.fn()
+    const unsubscribe = onSessionExpired(expired)
+    fetchMock.mockResolvedValueOnce(
+      json({ detail: { code: 'CURRENT_PASSWORD_INCORRECT', message: 'Current password is incorrect' } }, 401),
+    )
+
+    await expect(authV2Api.changePassword(BODY)).rejects.toMatchObject({
+      status: 401,
+      code: 'CURRENT_PASSWORD_INCORRECT',
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(expired).not.toHaveBeenCalled()
+    expect(hasAuthV2Session()).toBe(true)
+    unsubscribe()
+  })
+
+  it('gets a new token and tries once more when the old one ran out', async () => {
+    setAuthV2Token('old')
+    fetchMock
+      .mockResolvedValueOnce(json({ detail: { code: 'INVALID_TOKEN' } }, 401))
+      .mockResolvedValueOnce(json({ access_token: 'new' }))
+      .mockResolvedValueOnce(json({ message: 'Password changed' }))
+
+    await expect(authV2Api.changePassword(BODY)).resolves.toEqual({ message: 'Password changed' })
+
+    expect(fetchMock.mock.calls[1][0]).toMatch(/\/auth-v2\/refresh$/)
+    expect(headerOf(fetchMock.mock.calls[2], 'Authorization')).toBe('Bearer new')
+  })
+})
+
 describe('withLoginMessage', () => {
   const UNAVAILABLE = "Sign-in isn't available right now. Try again in a few minutes."
   it.each([

@@ -66,9 +66,6 @@ export const authApi = {
   verificationComplete: (sessionId) =>
     api.post('/auth/verification/complete', { session_id: sessionId }),
 
-  /** Change the authenticated user's password; the backend clears the session cookie. */
-  changePassword: (payload) => api.post('/auth/change-password', payload),
-
   /** Fetch the currently authenticated user's profile. */
   me: (options) => api.get('/auth/me', options),
 

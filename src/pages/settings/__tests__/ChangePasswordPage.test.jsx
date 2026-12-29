@@ -1,25 +1,30 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import ChangePasswordPage from '../ChangePasswordPage'
-import { authApi } from '../../../api/auth'
-import { ApiError } from '../../../api/client'
+import { authV2Api } from '../../../api/authV2'
+import { ApiError, clearAuthV2Session } from '../../../api/client'
 
 // The API is mocked: no test reaches a backend.
-vi.mock('../../../api/auth', async (importActual) => {
-  const actual = await importActual()
-  return { ...actual, authApi: { changePassword: vi.fn() } }
-})
+vi.mock('../../../api/authV2', () => ({ authV2Api: { changePassword: vi.fn() } }))
 vi.mock('../../../api/client', async (importActual) => {
   const actual = await importActual()
-  return { ...actual, clearCsrfToken: vi.fn() }
+  return { ...actual, clearCsrfToken: vi.fn(), clearAuthV2Session: vi.fn() }
 })
-vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ setUser: vi.fn() }) }))
+const setUser = vi.fn()
+vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ setUser }) }))
 
 function renderPage() {
   const user = userEvent.setup()
-  render(<ChangePasswordPage />, { wrapper: MemoryRouter })
+  render(
+    <MemoryRouter initialEntries={['/settings/password']}>
+      <Routes>
+        <Route path="/settings/password" element={<ChangePasswordPage />} />
+        <Route path="/login" element={<p>Login page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  )
   return user
 }
 
@@ -51,23 +56,49 @@ describe('Change password', () => {
     expect(submit()).toBeDisabled()
   })
 
-  it('sends a password that follows the rule', async () => {
-    authApi.changePassword.mockResolvedValue({ message: 'Password changed.' })
+  it('changes it on the auth service, then signs out and goes to login', async () => {
+    authV2Api.changePassword.mockResolvedValue({
+      message: 'Password changed successfully. Please log in again.',
+    })
     const user = renderPage()
     await fill(user, 'abcdef12')
 
     await user.click(submit())
 
-    expect(authApi.changePassword).toHaveBeenCalledWith({
+    expect(authV2Api.changePassword).toHaveBeenCalledWith({
       current_password: 'oldpass1',
       new_password: 'abcdef12',
       confirm_new_password: 'abcdef12',
     })
+    expect(
+      await screen.findByText('Password changed successfully. Please log in again.'),
+    ).toBeInTheDocument()
+    expect(await screen.findByText('Login page', {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(clearAuthV2Session).toHaveBeenCalled()
+    expect(setUser).toHaveBeenCalledWith(null)
   })
 
-  it('shows the backend’s WEAK_PASSWORD reason under the new password', async () => {
+  it('shows a wrong current password and stays signed in', async () => {
+    authV2Api.changePassword.mockRejectedValue(
+      new ApiError('Current password is incorrect', {
+        status: 401,
+        data: { detail: { code: 'CURRENT_PASSWORD_INCORRECT', message: 'Current password is incorrect' } },
+      }),
+    )
+    const user = renderPage()
+    await fill(user, 'abcdef12')
+
+    await user.click(submit())
+
+    expect(await screen.findByText('Current password is incorrect')).toBeInTheDocument()
+    expect(submit()).toBeEnabled()
+    expect(clearAuthV2Session).not.toHaveBeenCalled()
+    expect(setUser).not.toHaveBeenCalled()
+  })
+
+  it('shows a WEAK_PASSWORD reason under the new password', async () => {
     const message = 'Password must contain at least 1 letter and 1 number'
-    authApi.changePassword.mockRejectedValue(
+    authV2Api.changePassword.mockRejectedValue(
       new ApiError(message, { status: 400, data: { detail: { code: 'WEAK_PASSWORD', message } } }),
     )
     const user = renderPage()

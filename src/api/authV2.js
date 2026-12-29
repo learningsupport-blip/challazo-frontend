@@ -1,4 +1,4 @@
-import { api, clearAuthV2Session, setAuthV2Token } from './client'
+import { api, clearAuthV2Session, refreshAuthV2Session, setAuthV2Token } from './client'
 
 /**
  * The auth service, forwarded by the backend: /auth-v2/<path> reaches the
@@ -44,6 +44,20 @@ export const authV2Api = {
     ),
 
   me: (options) => api.get(`${V2}/me`, options),
+
+  /**
+   * `{ current_password, new_password, confirm_new_password }`. Answers
+   * `{ message }`, signs out every session (refresh tokens revoked, cookie
+   * cleared): sign in again after. A wrong current password is 401
+   * CURRENT_PASSWORD_INCORRECT, an answer and not an expired session; any
+   * other 401 means the access token ran out, so get a new one and try once more.
+   */
+  changePassword: (payload) =>
+    api.post(`${V2}/change-password`, payload, NO_AUTH_RETRY).catch(async (err) => {
+      if (err?.status !== 401 || err?.code === 'CURRENT_PASSWORD_INCORRECT') throw err
+      if (!(await refreshAuthV2Session())) throw err
+      return api.post(`${V2}/change-password`, payload, NO_AUTH_RETRY)
+    }),
 
   /**
    * Forgot password, email OTP only (no phone step): `{ email }` opens a reset
