@@ -10,7 +10,7 @@ import { clearQueryCache } from '../../../lib/queryCache'
 // Every API module the popup touches is mocked: no test reaches a backend.
 vi.mock('../../../api/auth', async (importActual) => {
   const actual = await importActual()
-  return { ...actual, authApi: { registerStart: vi.fn() } }
+  return { ...actual, authApi: {} }
 })
 vi.mock('../../../api/universities', () => ({
   universitiesApi: { list: vi.fn() },
@@ -20,16 +20,6 @@ vi.mock('../../../api/authV2', () => ({
   authV2Api: { studentProfileStart: vi.fn(), studentProfileComplete: vi.fn() },
 }))
 vi.mock('../../../api/client', () => ({ api: {}, setCsrfToken: vi.fn() }))
-// The verification hook still imports Firebase; this popup never uses it.
-vi.mock('../../../lib/firebase', () => ({ getFirebaseAuth: vi.fn(() => ({})) }))
-vi.mock('../../../lib/firebasePhone', () => ({
-  RECAPTCHA_CONTAINER_ID: 'recaptcha-container',
-  clearRecaptcha: vi.fn(),
-  createRecaptcha: vi.fn(async () => ({})),
-  firebaseCodeMessage: vi.fn(() => 'code error'),
-  firebasePhoneMessage: vi.fn(() => 'phone error'),
-}))
-vi.mock('firebase/auth', () => ({ signInWithPhoneNumber: vi.fn(), signOut: vi.fn() }))
 vi.mock('../../../lib/logrocket', () => ({ trackEvent: vi.fn() }))
 
 const auth = { user: null, refresh: vi.fn(), continueAuthV2Session: vi.fn(), logout: vi.fn() }

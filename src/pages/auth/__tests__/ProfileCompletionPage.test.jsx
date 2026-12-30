@@ -26,16 +26,6 @@ vi.mock('../../../api/client', () => ({
   clearCsrfToken: vi.fn(),
   refreshAuthV2Session: vi.fn(),
 }))
-// The verification hook still imports Firebase; this page never uses it.
-vi.mock('../../../lib/firebase', () => ({ getFirebaseAuth: vi.fn(() => ({})) }))
-vi.mock('../../../lib/firebasePhone', () => ({
-  RECAPTCHA_CONTAINER_ID: 'recaptcha-container',
-  clearRecaptcha: vi.fn(),
-  createRecaptcha: vi.fn(async () => ({})),
-  firebaseCodeMessage: vi.fn(() => 'code error'),
-  firebasePhoneMessage: vi.fn(() => 'phone error'),
-}))
-vi.mock('firebase/auth', () => ({ signInWithPhoneNumber: vi.fn(), signOut: vi.fn() }))
 vi.mock('../../../lib/logrocket', () => ({ trackEvent: vi.fn() }))
 // The Application Access email checkbox, set per test.
 const config = { ready: true, emailRequired: true }

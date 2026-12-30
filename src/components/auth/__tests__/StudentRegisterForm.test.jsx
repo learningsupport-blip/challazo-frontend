@@ -13,7 +13,7 @@ vi.mock('../../../api/auth', async (importActual) => {
   const actual = await importActual()
   return {
     ...actual,
-    authApi: { registerStart: vi.fn(), sendEmailOtp: vi.fn(), verifyEmailOtp: vi.fn() },
+    authApi: { sendEmailOtp: vi.fn(), verifyEmailOtp: vi.fn() },
   }
 })
 vi.mock('../../../api/products', async (importActual) => {
@@ -21,16 +21,6 @@ vi.mock('../../../api/products', async (importActual) => {
   return { ...actual, productsApi: { list: vi.fn() } }
 })
 vi.mock('../../../api/client', () => ({ api: {}, setCsrfToken: vi.fn() }))
-// The verification hook still imports Firebase; sign-up never uses it.
-vi.mock('../../../lib/firebase', () => ({ getFirebaseAuth: vi.fn(() => ({})) }))
-vi.mock('../../../lib/firebasePhone', () => ({
-  RECAPTCHA_CONTAINER_ID: 'recaptcha-container',
-  clearRecaptcha: vi.fn(),
-  createRecaptcha: vi.fn(),
-  firebaseCodeMessage: vi.fn(() => 'code error'),
-  firebasePhoneMessage: vi.fn(() => 'phone error'),
-}))
-vi.mock('firebase/auth', () => ({ signInWithPhoneNumber: vi.fn(), signOut: vi.fn() }))
 vi.mock('../../../lib/logrocket', () => ({ trackEvent: vi.fn() }))
 
 vi.mock('../../../api/authV2', () => ({
@@ -341,7 +331,7 @@ describe('StudentRegisterForm: the rest of the form', () => {
 
     await screen.findByText('Student home')
     expect(authV2Api.registerComplete).toHaveBeenCalledTimes(1)
-    expect(authApi.registerStart).not.toHaveBeenCalled()
+    expect(authApi.sendEmailOtp).not.toHaveBeenCalled()
     expect(authApi.sendEmailOtp).not.toHaveBeenCalled()
     expect(authApi.verifyEmailOtp).not.toHaveBeenCalled()
   })

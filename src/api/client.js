@@ -167,10 +167,9 @@ const sessionExpiryHandlers = new Set()
 /**
  * Subscribe to "a request that needed a live session came back 401".
  *
- * The session cookie carries a Firebase ID token that expires after an hour,
- * and the backend has no refresh flow — so a 401 is the *only* notice the SPA
- * ever gets that the user is signed out. Nothing pushes it; without this the
- * app keeps rendering a dashboard against an API refusing every call.
+ * A 401 that the auth service refresh could not fix is the *only* notice the
+ * SPA ever gets that the user is signed out. Nothing pushes it; without this
+ * the app keeps rendering a dashboard against an API refusing every call.
  *
  * Subscribers decide whether a given 401 matters: while logged out it is just
  * the answer to "am I logged in?" and must be ignored.

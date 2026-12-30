@@ -94,14 +94,11 @@ export default function StudentRegisterForm() {
   const products = Array.isArray(productData) ? productData : []
   const noProducts = !productsLoading && !productsError && products.length === 0
 
-  // Email only: no mobile is asked at sign-up, so the phone channel is off.
+  // Email only: no mobile is asked at sign-up.
   const verification = useRegistrationVerification({
     api: authV2Api,
     emailRequired: true,
-    phoneRequired: false,
     email: form.email,
-    countryCode: '+91',
-    mobileNational: '',
     onFieldError: (field, message) => setErrors((prev) => ({ ...prev, [field]: message })),
   })
 

@@ -26,7 +26,6 @@ function VerificationSteps({ session, onSignOut }) {
     sessionId: session.session_id,
     email: session.email || '',
     emailRequired: true,
-    phoneRequired: false,
     onFieldError: (_field, message) => setFieldError(message),
   })
 

@@ -4,10 +4,9 @@ These steps check the new student sign-up, the "Complete your profile" popup and
 
 ## Before you start
 
-- Open the app at **http://127.0.0.1:5173**. Use `127.0.0.1`, not `localhost`, because phone OTP does not work on `localhost`.
+- Open the app at **http://127.0.0.1:5173** (the dev server listens on `127.0.0.1`).
 - The backend must be running on the `feature/signup-v2` branch.
 - **Email codes:** on a local backend they are printed in the backend log, on a line starting `DEV EMAIL OTP for ...`. On staging they arrive by email.
-- **Phone codes:** they come by SMS, or use a Firebase test phone number.
 - **Test emails:** use a new email address for each sign-up test, for example `qa+1@example.com`, `qa+2@example.com`.
 - **Products:** the backend creates the default products on start-up, and at least one NIAT product must be active. In Super Admin → University Management, at least one NIAT campus must have at least one batch.
 - **Admin account:** you need one with **Product Management** and **Student Management** access.

@@ -86,11 +86,8 @@ function EvaluatorRegisterFormBody({ onSuccess, emailRequired }) {
   const verification = useRegistrationVerification({
     api: authV2Api,
     emailRequired,
-    phoneRequired: false,
     role: ROLES.EVALUATOR,
     email: form.email,
-    countryCode: form.country_code,
-    mobileNational: form.mobile_national,
     onFieldError: (field, message) => setErrors((prev) => ({ ...prev, [field]: message })),
     isEmailValid: isNxtwaveEmail,
     invalidEmailMessage: 'Use your @nxtwave.co.in email address',

@@ -89,7 +89,6 @@ export default function ForgotPasswordPage() {
     // Opened by handleStart below. Passing the session keeps the hook off
     // register/start, which a reset session is not valid for.
     api: authV2Api,
-    phoneRequired: false,
     sessionId: started?.session_id || '',
     email: form.email,
     onFieldError: (field, message) => setErrors((prev) => ({ ...prev, [field]: message })),

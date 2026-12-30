@@ -1,33 +1,14 @@
 import { api } from './client'
 
 /**
- * Body for POST /auth/register/start.
- *
- * The endpoint merges ONE identifier at a time into a registration session, and
- * requires at least one of email / mobile_number on every call. Passing a field
- * the user has not filled in yet would bind a placeholder onto the session, so
- * callers pass only the identifier they are verifying and let `session_id`
- * carry the rest.
- *
- * @throws {Error} when neither identifier is supplied — the backend rejects it.
+ * The backend's own /auth routes that are left: the staff first-login profile,
+ * the account verification popup, the registration settings and /auth/me.
+ * Sign-up, sign-in and passwords go to the auth service (authV2Api).
  */
-export function registerStartPayload({ role, sessionId, email, mobile }) {
-  if (!email && !mobile) {
-    throw new Error('Enter an email or a mobile number before starting registration.')
-  }
-  const payload = {}
-  if (role) payload.role = role
-  if (sessionId) payload.session_id = sessionId
-  if (email) payload.email = email
-  if (mobile) payload.mobile_number = mobile
-  return payload
-}
-
 export const authApi = {
-  registerStart: (payload) => api.post('/auth/register/start', payload),
+  /** Email code for the staff profile and the verification popup sessions. */
   sendEmailOtp: (payload) => api.post('/auth/email/send-otp', payload),
   verifyEmailOtp: (payload) => api.post('/auth/email/verify-otp', payload),
-  verifyPhoneToken: (payload) => api.post('/auth/verify-phone-token', payload),
 
   /**
    * First-login profile for an account Super Admin created: `{ email }`, the
@@ -44,10 +25,9 @@ export const authApi = {
   profileComplete: (payload) => api.post('/auth/profile/complete', payload),
 
   /**
-   * Public: which channels need an OTP right now, per group — `student`,
-   * `evaluator` and `application_access`, each
-   * `{ email_verification_enabled, mobile_verification_enabled }`. A channel
-   * that is off is still collected on the form, just not verified.
+   * Public: whether the email code is asked right now, per group — `student`,
+   * `evaluator` and `application_access`, each `{ email_verification_enabled }`.
+   * An email whose code is off is still collected, just not verified.
    */
   registrationConfig: (options) => api.get('/auth/registration-config', options),
 

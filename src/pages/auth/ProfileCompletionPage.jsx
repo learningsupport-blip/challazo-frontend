@@ -16,6 +16,7 @@ import { useRegistrationConfig } from '../../hooks/useRegistrationConfig'
 import { useRegistrationVerification } from '../../hooks/useRegistrationVerification'
 import { homePath } from '../../utils/access'
 import { ROLES, VERIFICATION_GROUPS } from '../../utils/constants'
+import { isE164, toE164 } from '../../utils/validators'
 import { trackEvent } from '../../lib/logrocket'
 
 /** Messages that read wrongly here: this person already has an account. */
@@ -87,20 +88,19 @@ function ProfileCompletionForm({ emailRequired }) {
 
   const verification = useRegistrationVerification({
     emailRequired,
-    phoneRequired: false,
     startSession: async ({ email }) => {
       const data = await authApi.profileStart({ email })
       return data?.session_id
     },
     // Always the sign-in address: the backend refuses any other (EMAIL_MISMATCH).
     email: user?.email || '',
-    countryCode: form.country_code,
-    mobileNational: form.mobile_national,
     onFieldError: (field, message) => setErrors((prev) => ({ ...prev, [field]: message })),
   })
 
+  const phoneE164 = toE164(form.country_code, form.mobile_national)
+  const phoneReady = isE164(phoneE164)
   const employeeId = form.employee_id.trim()
-  const canSubmit = verification.phoneReady && verification.bothVerified && !!employeeId && !saving
+  const canSubmit = phoneReady && verification.bothVerified && !!employeeId && !saving
 
   const update = (key) => (event) => {
     const value = key === 'employee_id' ? event.target.value.toUpperCase() : event.target.value
@@ -115,7 +115,7 @@ function ProfileCompletionForm({ emailRequired }) {
       setErrors((prev) => ({ ...prev, employee_id: 'Employee ID is required' }))
       return
     }
-    if (!verification.phoneReady) {
+    if (!phoneReady) {
       setErrors((prev) => ({ ...prev, mobile_national: 'Enter a valid mobile number' }))
       return
     }
@@ -131,7 +131,7 @@ function ProfileCompletionForm({ emailRequired }) {
       await authApi.profileComplete({
         session_id: sessionId,
         email: verification.email,
-        mobile_number: verification.phoneE164,
+        mobile_number: phoneE164,
         employee_id: employeeId,
       })
       // The token still says profile_completed: false (the auth service
@@ -152,7 +152,7 @@ function ProfileCompletionForm({ emailRequired }) {
     }
   }
 
-  const disabledReason = !verification.phoneReady
+  const disabledReason = !phoneReady
     ? 'Enter your mobile number to continue.'
     : !verification.bothVerified
       ? 'Verify your email to continue.'

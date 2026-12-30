@@ -11,7 +11,7 @@ vi.mock('../../../api/auth', async (importActual) => {
   const actual = await importActual()
   return {
     ...actual,
-    authApi: { registerStart: vi.fn(), sendEmailOtp: vi.fn(), verifyEmailOtp: vi.fn() },
+    authApi: { sendEmailOtp: vi.fn(), verifyEmailOtp: vi.fn() },
   }
 })
 vi.mock('../../../api/authV2', () => ({
@@ -27,17 +27,6 @@ vi.mock('../../../api/client', () => ({
   setCsrfToken: vi.fn(),
   clearCsrfToken: vi.fn(),
 }))
-// The verification hook still imports Firebase (for the pages that have a
-// mobile step); this page never uses it.
-vi.mock('../../../lib/firebase', () => ({ getFirebaseAuth: vi.fn(() => ({})) }))
-vi.mock('../../../lib/firebasePhone', () => ({
-  RECAPTCHA_CONTAINER_ID: 'recaptcha-container',
-  clearRecaptcha: vi.fn(),
-  createRecaptcha: vi.fn(async () => ({})),
-  firebaseCodeMessage: vi.fn(() => 'code error'),
-  firebasePhoneMessage: vi.fn(() => 'phone error'),
-}))
-vi.mock('firebase/auth', () => ({ signInWithPhoneNumber: vi.fn(), signOut: vi.fn() }))
 
 const auth = {
   sessionExpired: false,

@@ -13,7 +13,6 @@ vi.mock('../../../api/auth', async (importActual) => {
   return {
     ...actual,
     authApi: {
-      registerStart: vi.fn(),
       sendEmailOtp: vi.fn(),
       verifyEmailOtp: vi.fn(),
       registrationConfig: vi.fn(),
@@ -30,16 +29,6 @@ vi.mock('../../../api/authV2', () => ({
   },
 }))
 vi.mock('../../../api/client', () => ({ api: {}, setCsrfToken: vi.fn() }))
-// The verification hook still imports Firebase; sign-up never uses it.
-vi.mock('../../../lib/firebase', () => ({ getFirebaseAuth: vi.fn(() => ({})) }))
-vi.mock('../../../lib/firebasePhone', () => ({
-  RECAPTCHA_CONTAINER_ID: 'recaptcha-container',
-  clearRecaptcha: vi.fn(),
-  createRecaptcha: vi.fn(),
-  firebaseCodeMessage: vi.fn(() => 'code error'),
-  firebasePhoneMessage: vi.fn(() => 'phone error'),
-}))
-vi.mock('firebase/auth', () => ({ signInWithPhoneNumber: vi.fn(), signOut: vi.fn() }))
 vi.mock('../../../lib/logrocket', () => ({ trackEvent: vi.fn() }))
 
 /** A rejected API call shaped like ApiError: `{ status, code, data: { detail } }`. */
@@ -112,7 +101,7 @@ describe('EvaluatorRegisterForm: on the auth service', () => {
       session_id: 'sess-1',
       email: 'ravi@nxtwave.co.in',
     })
-    expect(authApi.registerStart).not.toHaveBeenCalled()
+    expect(authApi.sendEmailOtp).not.toHaveBeenCalled()
     // One Verify button only: the email's.
     expect(screen.queryAllByRole('button', { name: 'Verify' })).toHaveLength(0)
   })
