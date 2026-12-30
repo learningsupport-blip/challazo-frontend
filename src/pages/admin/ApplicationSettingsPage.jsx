@@ -246,21 +246,27 @@ export default function ApplicationSettingsPage() {
   const [resultExcluded, setResultExcluded] = useState([])
   const [confirmResetOpen, setConfirmResetOpen] = useState(false)
 
+  /**
+   * Fetch the settings. Every state change happens in a callback, after the
+   * request, so the first load can start it straight from the effect.
+   */
+  const fetchSettings = () =>
+    adminApi
+      .getSettings()
+      .then((data) => setSettings(data))
+      .catch((error) => setLoadError(error.message || 'Unable to load application settings.'))
+      .finally(() => setLoading(false))
+
+  /** Load again (Retry, after a save): show the spinner and clear the error first. */
   const loadSettings = async () => {
     setLoading(true)
     setLoadError('')
-    try {
-      const data = await adminApi.getSettings()
-      setSettings(data)
-    } catch (error) {
-      setLoadError(error.message || 'Unable to load application settings.')
-    } finally {
-      setLoading(false)
-    }
+    await fetchSettings()
   }
 
+  // The first load: `loading` already starts true and `loadError` empty.
   useEffect(() => {
-    loadSettings()
+    fetchSettings()
   }, [])
 
   useEffect(() => {
