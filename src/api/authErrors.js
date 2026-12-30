@@ -175,6 +175,44 @@ export function weakPasswordMessage(err) {
   return err?.data?.detail?.message || err?.message || PASSWORD_RULE_ERROR
 }
 
+/**
+ * The auth service's password fields, by the name its 422 VALIDATION_ERROR
+ * uses, → the form field the message goes under. The `*_matching` names are
+ * its "do not match" checks.
+ */
+const PASSWORD_FIELDS = {
+  password: 'password',
+  new_password: 'password',
+  confirm_password: 'confirm_password',
+  confirm_new_password: 'confirm_password',
+  confirm_password_matching: 'confirm_password',
+  confirm_new_password_matching: 'confirm_password',
+  current_password: 'current_password',
+}
+
+/**
+ * Messages for the password fields, as `{ password, confirm_password,
+ * current_password }` (only the ones that apply), or null when the error is
+ * not about a password.
+ *
+ * WEAK_PASSWORD goes under `password`. A 422 VALIDATION_ERROR from the auth
+ * service reads "field: message; field: message"; each part about a password
+ * field goes under that field, without the field name.
+ */
+export function passwordFieldErrors(err) {
+  const weak = weakPasswordMessage(err)
+  if (weak) return { password: weak }
+  if (authErrorCode(err) !== 'VALIDATION_ERROR') return null
+  const message = String(err?.data?.detail?.message || err?.message || '')
+  const errors = {}
+  for (const part of message.split(';')) {
+    const match = part.trim().match(/^([a-z_]+):\s*(.+)$/)
+    const field = match && PASSWORD_FIELDS[match[1]]
+    if (field && !errors[field]) errors[field] = match[2].trim()
+  }
+  return Object.keys(errors).length ? errors : null
+}
+
 /** Form field a failure should be reported against, or '' for form-level. */
 export function authErrorField(err) {
   return FIELD_BY_CODE[authErrorCode(err)] || ''

@@ -222,6 +222,21 @@ describe('Forgot password', () => {
     expect(screen.getByRole('button', { name: 'Reset password' })).toBeInTheDocument()
   })
 
+  it('shows a 422 VALIDATION_ERROR on the new password under that field', async () => {
+    authV2Api.forgotPasswordReset.mockRejectedValue(
+      apiError(422, 'VALIDATION_ERROR', 'new_password: Password must be at most 128 characters'),
+    )
+    const user = renderPage()
+    await submitEmail(user)
+    await confirmEmailCode(user)
+
+    await setNewPassword(user)
+
+    const shown = await screen.findByText('Password must be at most 128 characters')
+    expect(shown.closest('.field')).toContainElement(screen.getByLabelText(/^Password\W*$/))
+    expect(screen.getByRole('button', { name: 'Reset password' })).toBeInTheDocument()
+  })
+
   it('starts again when the reset session has expired', async () => {
     authV2Api.forgotPasswordReset.mockRejectedValue(apiError(410, 'SESSION_EXPIRED'))
     const user = renderPage()

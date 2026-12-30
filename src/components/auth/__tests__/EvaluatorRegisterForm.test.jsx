@@ -177,6 +177,25 @@ describe('EvaluatorRegisterForm: on the auth service', () => {
     expect(fieldOf(message)).toBe(fieldOf(screen.getByPlaceholderText('9876543210')))
   })
 
+  it('puts a 422 VALIDATION_ERROR on a password field under that field', async () => {
+    authV2Api.registerEvaluatorComplete.mockRejectedValueOnce(
+      apiError(
+        'VALIDATION_ERROR',
+        'password: Password must be at most 128 characters; confirm_password_matching: Password and confirm password do not match',
+        422,
+      ),
+    )
+    const user = renderForm()
+    await verifyEmail(user)
+    await fillDetails(user)
+    await user.click(submitButton())
+
+    const weak = await screen.findByText('Password must be at most 128 characters')
+    expect(fieldOf(weak)).toBe(fieldOf(screen.getByLabelText(/^Password/)))
+    const mismatch = screen.getByText('Password and confirm password do not match')
+    expect(fieldOf(mismatch)).toBe(fieldOf(screen.getByLabelText(/^Confirm password/)))
+  })
+
   it('asks to verify the email again after IDENTIFIER_MISMATCH', async () => {
     authV2Api.registerEvaluatorComplete.mockRejectedValueOnce(
       apiError('IDENTIFIER_MISMATCH', 'mismatch'),

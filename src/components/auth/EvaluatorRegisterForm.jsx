@@ -10,7 +10,13 @@ import MobileField from './MobileField'
 import OtpRow from './OtpRow'
 import PasswordFields from './PasswordFields'
 import { authV2Api } from '../../api/authV2'
-import { AUTH_ERROR, authErrorCode, authErrorField, authErrorMessage } from '../../api/authErrors'
+import {
+  AUTH_ERROR,
+  authErrorCode,
+  authErrorField,
+  authErrorMessage,
+  passwordFieldErrors,
+} from '../../api/authErrors'
 import { useRegistrationConfig } from '../../hooks/useRegistrationConfig'
 import { VERIFY, useRegistrationVerification } from '../../hooks/useRegistrationVerification'
 import { ROLES, VERIFICATION_GROUPS } from '../../utils/constants'
@@ -163,6 +169,12 @@ function EvaluatorRegisterFormBody({ onSuccess, emailRequired }) {
       ) {
         // The server disagrees that this email is verified: verify it again.
         verification.restartEmailVerification()
+      }
+      // A password the auth service refused: its reason under that field.
+      const passwordErrors = passwordFieldErrors(err)
+      if (passwordErrors) {
+        setErrors((prev) => ({ ...prev, ...passwordErrors }))
+        return
       }
       // EVALUATOR_NOT_SAVED keeps the form as it is, so Complete registration
       // can simply be pressed again.

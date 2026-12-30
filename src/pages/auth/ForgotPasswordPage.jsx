@@ -12,8 +12,8 @@ import {
   AUTH_ERROR,
   authErrorCode,
   isDeadSessionError,
+  passwordFieldErrors,
   passwordResetErrorMessage,
-  weakPasswordMessage,
 } from '../../api/authErrors'
 import { clearCsrfToken } from '../../api/client'
 import { useAuth } from '../../hooks/useAuth'
@@ -194,11 +194,11 @@ export default function ForgotPasswordPage() {
         restart(message)
         return
       }
-      // WEAK_PASSWORD: its reason goes under the password, like the form's own
-      // check.
-      const weak = weakPasswordMessage(err)
-      if (weak) {
-        setErrors((prev) => ({ ...prev, password: weak }))
+      // WEAK_PASSWORD, or a 422 VALIDATION_ERROR on a password field: its
+      // reason goes under that field, like the form's own check.
+      const fieldErrors = passwordFieldErrors(err)
+      if (fieldErrors) {
+        setErrors((prev) => ({ ...prev, ...fieldErrors }))
         return
       }
       // NOT_VERIFIED means the session disagrees with the badge on screen —

@@ -112,4 +112,22 @@ describe('Change password', () => {
       screen.getByLabelText(/^New password/),
     )
   })
+
+  it('shows a 422 VALIDATION_ERROR on the new password under that field', async () => {
+    const message = 'new_password: Password must be at most 128 characters'
+    authV2Api.changePassword.mockRejectedValue(
+      new ApiError(message, {
+        status: 422,
+        data: { detail: { code: 'VALIDATION_ERROR', message } },
+      }),
+    )
+    const user = renderPage()
+    await fill(user, 'abcdef12')
+
+    await user.click(submit())
+
+    const shown = await screen.findByText('Password must be at most 128 characters')
+    expect(shown.closest('.field')).toContainElement(screen.getByLabelText(/^New password/))
+    expect(screen.queryByText(message)).not.toBeInTheDocument()
+  })
 })

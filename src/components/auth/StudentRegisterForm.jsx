@@ -6,7 +6,13 @@ import Alert from '../ui/Alert'
 import OtpRow from './OtpRow'
 import PasswordFields from './PasswordFields'
 import { authV2Api } from '../../api/authV2'
-import { AUTH_ERROR, authErrorCode, authErrorField, authErrorMessage } from '../../api/authErrors'
+import {
+  AUTH_ERROR,
+  authErrorCode,
+  authErrorField,
+  authErrorMessage,
+  passwordFieldErrors,
+} from '../../api/authErrors'
 import { setCsrfToken } from '../../api/client'
 import { productsApi } from '../../api/products'
 import { useAsync } from '../../hooks/useAsync'
@@ -182,6 +188,12 @@ export default function StudentRegisterForm() {
         code === AUTH_ERROR.SESSION_NOT_FOUND
       ) {
         verification.restartEmailVerification()
+      }
+      // A password the auth service refused: its reason under that field.
+      const passwordErrors = passwordFieldErrors(err)
+      if (passwordErrors) {
+        setErrors((prev) => ({ ...prev, ...passwordErrors }))
+        return
       }
       const field = signupErrorField(err)
       if (field) setErrors((prev) => ({ ...prev, [field]: signupErrorMessage(err) }))
