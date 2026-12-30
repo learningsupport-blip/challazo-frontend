@@ -13,13 +13,7 @@ vi.mock('../../../api/auth', async (importActual) => {
   const actual = await importActual()
   return {
     ...actual,
-    authApi: {
-      registerStart: vi.fn(),
-      sendEmailOtp: vi.fn(),
-      verifyEmailOtp: vi.fn(),
-      verifyPhoneToken: vi.fn(),
-      registerComplete: vi.fn(),
-    },
+    authApi: { sendEmailOtp: vi.fn(), verifyEmailOtp: vi.fn() },
   }
 })
 vi.mock('../../../api/products', async (importActual) => {
@@ -27,15 +21,6 @@ vi.mock('../../../api/products', async (importActual) => {
   return { ...actual, productsApi: { list: vi.fn() } }
 })
 vi.mock('../../../api/client', () => ({ api: {}, setCsrfToken: vi.fn() }))
-vi.mock('../../../lib/firebase', () => ({ getFirebaseAuth: vi.fn(() => ({})) }))
-vi.mock('../../../lib/firebasePhone', () => ({
-  RECAPTCHA_CONTAINER_ID: 'recaptcha-container',
-  clearRecaptcha: vi.fn(),
-  createRecaptcha: vi.fn(),
-  firebaseCodeMessage: vi.fn(() => 'code error'),
-  firebasePhoneMessage: vi.fn(() => 'phone error'),
-}))
-vi.mock('firebase/auth', () => ({ signInWithPhoneNumber: vi.fn(), signOut: vi.fn() }))
 vi.mock('../../../lib/logrocket', () => ({ trackEvent: vi.fn() }))
 
 vi.mock('../../../api/authV2', () => ({
@@ -47,9 +32,8 @@ vi.mock('../../../api/authV2', () => ({
   },
 }))
 
-const refresh = vi.fn()
 const continueAuthV2Session = vi.fn()
-vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ refresh, continueAuthV2Session }) }))
+vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ continueAuthV2Session }) }))
 
 const PRODUCTS = [
   { id: 'p-niat', name: 'NIAT', category: 'NIAT' },
@@ -65,12 +49,12 @@ function renderForm() {
   return renderWithContainer().user
 }
 
-function renderWithContainer(props = {}) {
+function renderWithContainer() {
   const user = userEvent.setup()
   const result = render(
     <MemoryRouter initialEntries={['/register']}>
       <Routes>
-        <Route path="/register" element={<StudentRegisterForm {...props} />} />
+        <Route path="/register" element={<StudentRegisterForm />} />
         <Route path="/student" element={<p>Student home</p>} />
         <Route path="/complete-profile" element={<p>Complete profile page</p>} />
         <Route path="/login" element={<p>Login page</p>} />
@@ -112,11 +96,11 @@ beforeEach(() => {
   vi.clearAllMocks()
   clearQueryCache()
   productsApi.list.mockResolvedValue(PRODUCTS)
-  authApi.registerStart.mockResolvedValue({ session_id: 'sess-1' })
-  authApi.sendEmailOtp.mockResolvedValue({ message: 'Verification code sent' })
-  authApi.verifyEmailOtp.mockResolvedValue({ email_verified: true })
-  authApi.registerComplete.mockResolvedValue({ csrf_token: 'csrf', profile_completed: false })
-  refresh.mockResolvedValue({ role: 'student', profile_completed: false })
+  authV2Api.registerStart.mockResolvedValue({ session_id: 'sess-1' })
+  authV2Api.sendEmailOtp.mockResolvedValue({ message: 'Verification code sent' })
+  authV2Api.verifyEmailOtp.mockResolvedValue({ email_verified: true })
+  authV2Api.registerComplete.mockResolvedValue({ access_token: 'abc', csrf_token: 'csrf' })
+  continueAuthV2Session.mockResolvedValue({ role: 'student', profile_completed: true })
 })
 
 describe('StudentRegisterForm: email verification', () => {
@@ -146,8 +130,8 @@ describe('StudentRegisterForm: email verification', () => {
     await user.type(emailInput(), 'Asha@Example.com')
     await user.click(verifyButton())
 
-    expect(authApi.registerStart).toHaveBeenCalledWith({ email: 'asha@example.com' })
-    expect(authApi.sendEmailOtp).toHaveBeenCalledWith({
+    expect(authV2Api.registerStart).toHaveBeenCalledWith({ email: 'asha@example.com' })
+    expect(authV2Api.sendEmailOtp).toHaveBeenCalledWith({
       session_id: 'sess-1',
       email: 'asha@example.com',
     })
@@ -160,7 +144,7 @@ describe('StudentRegisterForm: email verification', () => {
     const user = renderForm()
     await verifyEmail(user)
 
-    expect(authApi.verifyEmailOtp).toHaveBeenCalledWith({ session_id: 'sess-1', code: '123456' })
+    expect(authV2Api.verifyEmailOtp).toHaveBeenCalledWith({ session_id: 'sess-1', code: '123456' })
     expect(emailInput()).toBeDisabled()
     expect(screen.getByText('Verified')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Change email' })).not.toBeInTheDocument()
@@ -168,7 +152,7 @@ describe('StudentRegisterForm: email verification', () => {
   })
 
   it('shows a wrong code error under the email', async () => {
-    authApi.verifyEmailOtp.mockRejectedValue(apiError('INVALID_CODE'))
+    authV2Api.verifyEmailOtp.mockRejectedValue(apiError('INVALID_CODE'))
     const user = renderForm()
     await user.type(emailInput(), 'asha@example.com')
     await user.click(verifyButton())
@@ -183,7 +167,7 @@ describe('StudentRegisterForm: email verification', () => {
   })
 
   it('shows an expired code and too many attempts as clear messages', async () => {
-    authApi.verifyEmailOtp
+    authV2Api.verifyEmailOtp
       .mockRejectedValueOnce(apiError('EXPIRED'))
       .mockRejectedValueOnce(apiError('TOO_MANY_ATTEMPTS'))
     const user = renderForm()
@@ -201,7 +185,7 @@ describe('StudentRegisterForm: email verification', () => {
   })
 
   it('shows "already registered" under the email field', async () => {
-    authApi.registerStart.mockRejectedValue(apiError('EMAIL_TAKEN'))
+    authV2Api.registerStart.mockRejectedValue(apiError('EMAIL_TAKEN'))
     const user = renderForm()
     await user.type(emailInput(), 'taken@example.com')
     await user.click(verifyButton())
@@ -211,7 +195,7 @@ describe('StudentRegisterForm: email verification', () => {
         'That email is already registered. Sign in instead.',
       ),
     ).toBeInTheDocument()
-    expect(authApi.sendEmailOtp).not.toHaveBeenCalled()
+    expect(authV2Api.sendEmailOtp).not.toHaveBeenCalled()
   })
 })
 
@@ -287,8 +271,8 @@ describe('StudentRegisterForm: the rest of the form', () => {
     await fillDetails(user, { nxtwave: 'Yes', product: 'p-ccbp' })
     await user.click(createButton())
 
-    await waitFor(() => expect(authApi.registerComplete).toHaveBeenCalledTimes(1))
-    expect(authApi.registerComplete).toHaveBeenCalledWith({
+    await waitFor(() => expect(authV2Api.registerComplete).toHaveBeenCalledTimes(1))
+    expect(authV2Api.registerComplete).toHaveBeenCalledWith({
       session_id: 'sess-1',
       first_name: 'Asha',
       last_name: 'Rao',
@@ -307,15 +291,15 @@ describe('StudentRegisterForm: the rest of the form', () => {
     await fillDetails(user, { nxtwave: 'No' })
     await user.click(createButton())
 
-    await waitFor(() => expect(authApi.registerComplete).toHaveBeenCalledTimes(1))
-    const body = authApi.registerComplete.mock.calls[0][0]
+    await waitFor(() => expect(authV2Api.registerComplete).toHaveBeenCalledTimes(1))
+    const body = authV2Api.registerComplete.mock.calls[0][0]
     expect(body.is_nxtwave_student).toBe(false)
     expect(body).not.toHaveProperty('product_id')
     expect(body.session_id).toBe('sess-1')
   })
 
   it('shows backend field errors under the right field', async () => {
-    authApi.registerComplete
+    authV2Api.registerComplete
       .mockRejectedValueOnce(apiError('PRODUCT_INACTIVE'))
       .mockRejectedValueOnce(apiError('EMAIL_TAKEN'))
     const user = renderForm()
@@ -339,39 +323,21 @@ describe('StudentRegisterForm: the rest of the form', () => {
     ).toBeInTheDocument()
   })
 
-  it('sends every sign-up call to the api it is given (the new auth service)', async () => {
-    const newService = {
-      registerStart: vi.fn().mockResolvedValue({ session_id: 'v2-sess' }),
-      sendEmailOtp: vi.fn().mockResolvedValue({}),
-      verifyEmailOtp: vi.fn().mockResolvedValue({}),
-      registerComplete: vi.fn().mockResolvedValue({ access_token: 'abc' }),
-    }
-    const { user } = renderWithContainer({ api: newService })
+  it('sends every sign-up call to the auth service, none to the old one', async () => {
+    const user = renderForm()
     await verifyEmail(user)
     await fillDetails(user, { nxtwave: 'No' })
     await user.click(createButton())
 
     await screen.findByText('Student home')
-    expect(newService.registerStart).toHaveBeenCalledWith({ email: 'asha@example.com' })
-    expect(newService.sendEmailOtp).toHaveBeenCalledWith({
-      session_id: 'v2-sess',
-      email: 'asha@example.com',
-    })
-    expect(newService.verifyEmailOtp).toHaveBeenCalledWith({ session_id: 'v2-sess', code: '123456' })
-    expect(newService.registerComplete.mock.calls[0][0]).toMatchObject({
-      session_id: 'v2-sess',
-      email: 'asha@example.com',
-      is_nxtwave_student: false,
-    })
-    expect(refresh).toHaveBeenCalled()
-    expect(authApi.registerStart).not.toHaveBeenCalled()
+    expect(authV2Api.registerComplete).toHaveBeenCalledTimes(1)
+    expect(authApi.sendEmailOtp).not.toHaveBeenCalled()
     expect(authApi.sendEmailOtp).not.toHaveBeenCalled()
     expect(authApi.verifyEmailOtp).not.toHaveBeenCalled()
-    expect(authApi.registerComplete).not.toHaveBeenCalled()
   })
 
   it('asks for the email to be verified again when the backend says NOT_VERIFIED', async () => {
-    authApi.registerComplete.mockRejectedValue(apiError('NOT_VERIFIED'))
+    authV2Api.registerComplete.mockRejectedValue(apiError('NOT_VERIFIED'))
     const user = renderForm()
     await verifyEmail(user)
     await fillDetails(user, { nxtwave: 'No' })
@@ -387,7 +353,7 @@ describe('StudentRegisterForm: the rest of the form', () => {
   })
 })
 
-describe('StudentRegisterForm: new auth service sign-up', () => {
+describe('StudentRegisterForm: after sign-up', () => {
   // What /auth-v2/register/complete answers: the login body with the access token.
   const SIGNED_UP = {
     user_id: 'u1',
@@ -400,15 +366,12 @@ describe('StudentRegisterForm: new auth service sign-up', () => {
   }
 
   beforeEach(() => {
-    authV2Api.registerStart.mockResolvedValue({ session_id: 'v2-sess' })
-    authV2Api.sendEmailOtp.mockResolvedValue({})
-    authV2Api.verifyEmailOtp.mockResolvedValue({ email_verified: true })
     authV2Api.registerComplete.mockResolvedValue(SIGNED_UP)
   })
 
   it('continues signed in, straight to Complete profile, never the login page', async () => {
     continueAuthV2Session.mockResolvedValue({ role: 'student', profile_completed: false })
-    const { user } = renderWithContainer({ api: authV2Api })
+    const user = renderForm()
     await verifyEmail(user)
     await fillDetails(user, { nxtwave: 'No' })
     await user.click(createButton())
@@ -416,13 +379,11 @@ describe('StudentRegisterForm: new auth service sign-up', () => {
     expect(await screen.findByText('Complete profile page')).toBeInTheDocument()
     // The session starts from the sign-up response, as after a login.
     expect(continueAuthV2Session).toHaveBeenCalledWith(SIGNED_UP)
-    expect(refresh).not.toHaveBeenCalled()
     expect(screen.queryByText('Login page')).not.toBeInTheDocument()
   })
 
   it('goes to the home page when the profile is already complete', async () => {
-    continueAuthV2Session.mockResolvedValue({ role: 'student', profile_completed: true })
-    const { user } = renderWithContainer({ api: authV2Api })
+    const user = renderForm()
     await verifyEmail(user)
     await fillDetails(user, { nxtwave: 'No' })
     await user.click(createButton())
@@ -432,22 +393,11 @@ describe('StudentRegisterForm: new auth service sign-up', () => {
 
   it('shows the login page only when the new session was refused', async () => {
     continueAuthV2Session.mockResolvedValue(null)
-    const { user } = renderWithContainer({ api: authV2Api })
-    await verifyEmail(user)
-    await fillDetails(user, { nxtwave: 'No' })
-    await user.click(createButton())
-
-    expect(await screen.findByText('Login page')).toBeInTheDocument()
-  })
-
-  it('leaves the old sign-up as it was', async () => {
     const user = renderForm()
     await verifyEmail(user)
     await fillDetails(user, { nxtwave: 'No' })
     await user.click(createButton())
 
-    expect(await screen.findByText('Student home')).toBeInTheDocument()
-    expect(refresh).toHaveBeenCalled()
-    expect(continueAuthV2Session).not.toHaveBeenCalled()
+    expect(await screen.findByText('Login page')).toBeInTheDocument()
   })
 })

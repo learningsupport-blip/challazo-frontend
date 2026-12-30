@@ -1,14 +1,12 @@
-import { api, clearAuthV2Session, setAuthV2Token } from './client'
+import { api, clearAuthV2Session, refreshAuthV2Session, setAuthV2Token } from './client'
 
 /**
- * The new auth service, forwarded by the backend: /auth-v2/<path> reaches the
- * service's /auth/<path>, so /auth-v2/login here is its /auth/login. Paths and
- * JSON fields are the same as the backend's /auth endpoints; only login,
- * sign-up and profile saves differ: they answer with an access token (kept by
- * the client, sent as "Authorization: Bearer") instead of a session cookie.
+ * The auth service, forwarded by the backend: /auth-v2/<path> reaches the
+ * service's /auth/<path>, so /auth-v2/login here is its /auth/login. Login,
+ * sign-up and profile saves answer with an access token (kept by the client,
+ * sent as "Authorization: Bearer"); the refresh token is an httpOnly cookie.
  *
- * Used only while Super Admin's "Use new auth service" is on, and for the
- * people who signed in through it. Everything else stays on authApi.
+ * Every login, logout, student sign-up and password reset goes here.
  */
 const V2 = '/auth-v2'
 
@@ -30,6 +28,22 @@ export const authV2Api = {
   registerComplete: (payload) =>
     api.post(`${V2}/register/complete`, payload, NO_AUTH_RETRY).then(adoptSession),
 
+  /**
+   * Creates a pending evaluator; no tokens (they sign in once approved). The
+   * backend saves the evaluator for admins too: 502 EVALUATOR_NOT_SAVED when
+   * it could not, which means "try again".
+   */
+  registerEvaluatorComplete: (payload) =>
+    api.post(`${V2}/register/evaluator/complete`, payload, NO_AUTH_RETRY),
+
+  /**
+   * Public: the auth service's own verification switches, per group
+   * (`student`, `evaluator`, `application_access`), the ones its sign-up
+   * enforces.
+   */
+  registrationConfig: (options) =>
+    api.get(`${V2}/registration-config`, { ...options, ...NO_AUTH_RETRY }),
+
   login: (payload) => api.post(`${V2}/login`, payload, NO_AUTH_RETRY).then(adoptSession),
 
   /** Revokes the refresh token. The local session is cleared even when this fails. */
@@ -46,6 +60,20 @@ export const authV2Api = {
     ),
 
   me: (options) => api.get(`${V2}/me`, options),
+
+  /**
+   * `{ current_password, new_password, confirm_new_password }`. Answers
+   * `{ message }`, signs out every session (refresh tokens revoked, cookie
+   * cleared): sign in again after. A wrong current password is 401
+   * CURRENT_PASSWORD_INCORRECT, an answer and not an expired session; any
+   * other 401 means the access token ran out, so get a new one and try once more.
+   */
+  changePassword: (payload) =>
+    api.post(`${V2}/change-password`, payload, NO_AUTH_RETRY).catch(async (err) => {
+      if (err?.status !== 401 || err?.code === 'CURRENT_PASSWORD_INCORRECT') throw err
+      if (!(await refreshAuthV2Session())) throw err
+      return api.post(`${V2}/change-password`, payload, NO_AUTH_RETRY)
+    }),
 
   /**
    * Forgot password, email OTP only (no phone step): `{ email }` opens a reset
@@ -76,59 +104,25 @@ export const authV2Api = {
     api.post(`${V2}/student-profile/complete`, payload).then(adoptSession),
 }
 
-/**
- * 409 from the backend on the first signed-in call after a new-service login
- * (its /auth/me, for one): a staff account of the auth service whose email
- * belongs to a Firebase account that is not linked to it yet. The Firebase
- * account wins, so the new-service session is dropped for the existing login.
- */
-export const AUTH_SERVICE_NOT_LINKED = 'AUTH_SERVICE_NOT_LINKED'
-
-export const isAuthServiceNotLinked = (err) => err?.code === AUTH_SERVICE_NOT_LINKED
+const SIGN_IN_UNAVAILABLE = "Sign-in isn't available right now. Try again in a few minutes."
 
 /**
- * Codes that send a failed new-service login to the existing login. The rest
- * come from the backend's /auth-v2 forwarder: the service is down (502), not
- * set up (503) or too slow (504). AUTH_SERVICE_STUDENTS_ONLY is no longer sent
- * (staff sign in there now) and AUTH_SERVICE_NOT_LINKED comes after the login,
- * not from it; both are kept here as a wrong password, since the same email and
- * password can also be a Firebase account, and the Firebase account wins.
+ * What the login page says for an account that cannot sign in. The
+ * AUTH_SERVICE_* codes come from the backend's /auth-v2 forwarder: the service
+ * is down (502), not set up (503) or too slow (504).
  */
-const OLD_LOGIN_CODES = [
-  'INVALID_CREDENTIALS',
-  'AUTH_SERVICE_UNAVAILABLE',
-  'AUTH_SERVICE_DISABLED',
-  'AUTH_SERVICE_TIMEOUT',
-  'AUTH_SERVICE_STUDENTS_ONLY',
-  AUTH_SERVICE_NOT_LINKED,
-]
-
-/** What the login page says for a real new-service account that cannot sign in. */
 const LOGIN_MESSAGES = {
   EVALUATOR_PENDING:
     'Your evaluator account is waiting for admin approval. You can sign in once it is approved.',
   ACCOUNT_DISABLED: 'This account is disabled. Contact your admin for help.',
+  AUTH_SERVICE_UNAVAILABLE: SIGN_IN_UNAVAILABLE,
+  AUTH_SERVICE_DISABLED: SIGN_IN_UNAVAILABLE,
+  AUTH_SERVICE_TIMEOUT: SIGN_IN_UNAVAILABLE,
 }
 
-/** The error, with a clearer message for a pending evaluator or a disabled account. */
+/** The error, with a clearer message for the codes above. */
 export function withLoginMessage(err) {
   const message = LOGIN_MESSAGES[err?.code]
   if (message && err && typeof err === 'object') err.message = message
   return err
-}
-
-/**
- * Should a failed new-service login be tried again on the existing login?
- *
- * Yes for a wrong email or password: Super Admin, staff and everyone who signed
- * up before the switch are not in the new service yet. Yes also when the new
- * service cannot be reached (offline, not deployed, server error), so the
- * Super Admin can always sign in and turn the switch off. No for anything the
- * new service said about a real account there (403 ACCOUNT_DISABLED, 403
- * EVALUATOR_PENDING): that is shown as it is.
- */
-export function shouldUseOldLogin(err) {
-  if (OLD_LOGIN_CODES.includes(err?.code)) return true
-  const status = Number(err?.status)
-  return status === 0 || status === 404 || status >= 500
 }

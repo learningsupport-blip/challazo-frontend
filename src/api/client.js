@@ -80,8 +80,6 @@ csrfTokenMemory = readSessionCsrf()
  */
 const AUTH_V2_REFRESH_PATH = '/auth-v2/refresh'
 const AUTH_V2_MARKER_KEY = 'auth_v2_session'
-/** Same code authV2.js exports; kept here so the client does not import its callers. */
-const AUTH_SERVICE_NOT_LINKED = 'AUTH_SERVICE_NOT_LINKED'
 
 let authV2Token = null
 /** One refresh at a time: a dashboard's requests all 401 together. */
@@ -169,10 +167,9 @@ const sessionExpiryHandlers = new Set()
 /**
  * Subscribe to "a request that needed a live session came back 401".
  *
- * The session cookie carries a Firebase ID token that expires after an hour,
- * and the backend has no refresh flow — so a 401 is the *only* notice the SPA
- * ever gets that the user is signed out. Nothing pushes it; without this the
- * app keeps rendering a dashboard against an API refusing every call.
+ * A 401 that the auth service refresh could not fix is the *only* notice the
+ * SPA ever gets that the user is signed out. Nothing pushes it; without this
+ * the app keeps rendering a dashboard against an API refusing every call.
  *
  * Subscribers decide whether a given 401 matters: while logged out it is just
  * the answer to "am I logged in?" and must be ignored.
@@ -372,19 +369,6 @@ export async function request(path, options = {}) {
     // present, JWT stale). 403 is deliberately excluded: that is a CSRF or a
     // role check, and neither means the session is dead.
     if (res.status === 401 && !anonymous && !skipAuthRetry && !isSignOutPath(path)) {
-      notifySessionExpired(path)
-    }
-
-    // A new-service staff session whose email belongs to a Firebase account
-    // that is not linked to it yet: the backend refuses it on every call. Drop
-    // it and sign out, so the next login uses the existing one.
-    if (
-      res.status === 409 &&
-      !anonymous &&
-      hasAuthV2Session() &&
-      data?.detail?.code === AUTH_SERVICE_NOT_LINKED
-    ) {
-      clearAuthV2Session()
       notifySessionExpired(path)
     }
 

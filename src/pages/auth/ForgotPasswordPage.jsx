@@ -7,25 +7,17 @@ import Alert from '../../components/ui/Alert'
 import Button from '../../components/ui/Button'
 import Icon from '../../components/ui/Icon'
 import Input from '../../components/ui/Input'
-import { authApi } from '../../api/auth'
 import { authV2Api } from '../../api/authV2'
-import {
-  RESET_SERVICE,
-  newServiceResetMessage,
-  resetErrorMessage,
-  startPasswordReset,
-} from '../../api/passwordReset'
 import {
   AUTH_ERROR,
   authErrorCode,
   isDeadSessionError,
+  passwordFieldErrors,
   passwordResetErrorMessage,
-  weakPasswordMessage,
 } from '../../api/authErrors'
 import { clearCsrfToken } from '../../api/client'
 import { useAuth } from '../../hooks/useAuth'
 import { useRegistrationVerification } from '../../hooks/useRegistrationVerification'
-import { RECAPTCHA_CONTAINER_ID } from '../../lib/firebasePhone'
 import { LINK_INLINE } from '../../components/drop/theme'
 import {
   validateForgotPasswordForm,
@@ -41,11 +33,6 @@ const INITIAL = {
 const STEP = { IDENTIFY: 0, VERIFY: 1, PASSWORD: 2 }
 
 const STEP_LABELS = ['Your email', 'Verify', 'New password']
-
-/** Masked mobile for display. The full number never reaches the page. */
-function maskedMobile(last4) {
-  return `••••${last4 || '••••'}`
-}
 
 /** Progress rail across the three stages. */
 function Stepper({ step }) {
@@ -71,40 +58,25 @@ function Stepper({ step }) {
 }
 
 /**
- * Reset a forgotten password without being signed in.
+ * Reset a forgotten password without being signed in, on the auth service
+ * (/auth-v2/forgot-password/*). The account is proven by a code sent to its
+ * email; there is no mobile step.
  *
- * The account is proven by verifying BOTH channels already on it — the same
- * email OTP and Firebase Phone Auth widgets registration uses — so the middle
- * step here is the middle of registration, minus the ability to change what is
- * being verified.
- *
- * Only the email is typed. /auth/forgot-password/start looks the account up by
- * it, emails the code itself, and answers with the session plus the mobile
- * number already on file. Two things follow from that:
- *
- * - The email channel arrives ALREADY SENT. It adopts that code rather than
- *   calling send-otp, which would spend a second of the five-per-hour budget
- *   and invalidate the code sitting in the user's inbox. Resend still goes
- *   through send-otp.
- * - The SMS cannot come from the backend — Firebase Phone Auth runs in the
- *   browser — so it goes out on the Verify press, addressed to the number the
- *   start call returned. That number is used, never rendered: the page shows
- *   only the last four digits it was given.
+ * Only the email is typed. forgot-password/start looks the account up by it,
+ * emails the code itself and answers `{ session_id, message }`. So the email
+ * row arrives ALREADY SENT: it adopts that code rather than calling send-otp,
+ * which would hit the one-code-a-minute limit and invalidate the code sitting
+ * in the user's inbox. Resend still goes through send-otp.
  *
  * The session carries purpose "password_reset", which the register endpoints
  * reject, so the verification hook is handed the id and told not to open one.
  *
- * Works for every role. An evaluator awaiting approval can reset and sign in,
- * and stays pending afterwards — resetting a password is not approval.
- *
- * Accounts in the new auth service reset there, like login: startPasswordReset
- * picks the system that knows the email, and the rest of the flow stays on it.
- * The new service checks the email only (no SMS step), so its reset carries
- * just the session and the new password.
+ * Works for every role. An evaluator awaiting approval can reset, and stays
+ * pending afterwards — resetting a password is not approval.
  */
 export default function ForgotPasswordPage() {
   const navigate = useNavigate()
-  const { authServiceOn, authServiceReady, clearSessionExpired } = useAuth()
+  const { clearSessionExpired } = useAuth()
   const [step, setStep] = useState(STEP.IDENTIFY)
   const [form, setForm] = useState(INITIAL)
   const [errors, setErrors] = useState({})
@@ -112,18 +84,12 @@ export default function ForgotPasswordPage() {
   const [loading, setLoading] = useState(false)
   /** What forgot-password/start handed back, or null before it ran. */
   const [started, setStarted] = useState(null)
-  /** The system that accepted the email (RESET_SERVICE), or null before start. */
-  const [service, setService] = useState(null)
-  const isNewService = service === RESET_SERVICE.NEW
 
   const verification = useRegistrationVerification({
-    // Both opened by handleStart below. Passing the session keeps the hook off
-    // /auth/register/start, which a reset session is not valid for; passing the
-    // number keeps it from deriving one from inputs this page does not have.
-    api: isNewService ? authV2Api : authApi,
-    phoneRequired: !isNewService,
+    // Opened by handleStart below. Passing the session keeps the hook off
+    // register/start, which a reset session is not valid for.
+    api: authV2Api,
     sessionId: started?.session_id || '',
-    phoneNumber: isNewService ? '' : started?.mobile_number || '',
     email: form.email,
     onFieldError: (field, message) => setErrors((prev) => ({ ...prev, [field]: message })),
   })
@@ -144,14 +110,12 @@ export default function ForgotPasswordPage() {
    */
   const restart = (message) => {
     setStarted(null)
-    setService(null)
     setStep(STEP.IDENTIFY)
     setSubmitError(message)
-    // Both badges belong to the session being thrown away. Leaving them green
+    // The badge belongs to the session being thrown away. Leaving it green
     // would let the next attempt walk past step two on a session that has
     // verified nothing, and fail at the reset with NOT_VERIFIED.
     verification.restartEmailVerification()
-    verification.restartPhoneVerification()
     setForm((current) => ({ ...current, password: '', confirm_password: '' }))
   }
 
@@ -166,18 +130,16 @@ export default function ForgotPasswordPage() {
     setLoading(true)
     setSubmitError('')
     try {
-      const { service: accepted, data } = await startPasswordReset(verification.email, {
-        authServiceOn,
-      })
+      const data = await authV2Api.forgotPasswordStart({ email: verification.email })
       setStarted(data)
-      setService(accepted)
-      // Either system's start emailed the code: open the entry box for it
-      // instead of sending another (send-otp is only for Resend), and run the
-      // resend timer from now.
+      // Start emailed the code: open the entry box for it instead of sending
+      // another (send-otp is only for Resend), and run the resend timer from now.
       verification.adoptEmailCode()
       setStep(STEP.VERIFY)
     } catch (err) {
-      setSubmitError(resetErrorMessage(err, 'Could not start the reset. Please try again.'))
+      setSubmitError(
+        passwordResetErrorMessage(err, 'Could not start the reset. Please try again.'),
+      )
     } finally {
       setLoading(false)
     }
@@ -207,19 +169,12 @@ export default function ForgotPasswordPage() {
     setLoading(true)
     setSubmitError('')
     try {
-      const data = isNewService
-        ? await authV2Api.forgotPasswordReset({
-            session_id: started.session_id,
-            new_password: form.password,
-            confirm_password: form.confirm_password,
-          })
-        : await authApi.forgotPasswordReset({
-            session_id: started.session_id,
-            email: verification.email,
-            mobile_number: started.mobile_number,
-            new_password: form.password,
-            confirm_password: form.confirm_password,
-          })
+      // Answers { email, message } and sets no cookies: sign in after.
+      const data = await authV2Api.forgotPasswordReset({
+        session_id: started.session_id,
+        new_password: form.password,
+        confirm_password: form.confirm_password,
+      })
       // The reset sets no cookies and revokes existing sessions, so any token
       // left in this tab is already dead.
       clearCsrfToken()
@@ -233,26 +188,23 @@ export default function ForgotPasswordPage() {
         },
       })
     } catch (err) {
-      const message = isNewService
-        ? newServiceResetMessage(err, 'Could not reset your password.')
-        : passwordResetErrorMessage(err, 'Could not reset your password.')
+      const message = passwordResetErrorMessage(err, 'Could not reset your password.')
       if (isDeadSessionError(err)) {
         restart(message)
         return
       }
-      // 400 WEAK_PASSWORD (the backend once answered 422 here): its reason
-      // goes under the password, like the form's own check.
-      const weak = weakPasswordMessage(err)
-      if (weak) {
-        setErrors((prev) => ({ ...prev, password: weak }))
+      // WEAK_PASSWORD, or a 422 VALIDATION_ERROR on a password field: its
+      // reason goes under that field, like the form's own check.
+      const fieldErrors = passwordFieldErrors(err)
+      if (fieldErrors) {
+        setErrors((prev) => ({ ...prev, ...fieldErrors }))
         return
       }
-      // NOT_VERIFIED means the session disagrees with the badges on screen —
-      // so the badges are wrong. Clear them and send the user back to the one
+      // NOT_VERIFIED means the session disagrees with the badge on screen —
+      // so the badge is wrong. Clear it and send the user back to the one
       // step that can put it right, rather than leaving them on a dead button.
       if (authErrorCode(err) === AUTH_ERROR.NOT_VERIFIED) {
         verification.restartEmailVerification()
-        verification.restartPhoneVerification()
         setStep(STEP.VERIFY)
       }
       setSubmitError(message)
@@ -261,8 +213,6 @@ export default function ForgotPasswordPage() {
     }
   }
 
-  const mobileLabel = maskedMobile(started?.mobile_last4)
-
   return (
     <AuthShell>
       <div className="stack-md">
@@ -270,11 +220,8 @@ export default function ForgotPasswordPage() {
           <h1>Reset your password</h1>
           <p className="text-muted">
             {step === STEP.IDENTIFY &&
-              'Enter the email on your account. We will send a code to it, and to the mobile number registered with it.'}
-            {step === STEP.VERIFY &&
-              (isNewService
-                ? 'Confirm the code we sent to your email.'
-                : 'Confirm both codes. We check the email and the mobile number already on your account.')}
+              'Enter the email on your account. We will send a code to it.'}
+            {step === STEP.VERIFY && 'Confirm the code we sent to your email.'}
             {step === STEP.PASSWORD && 'Choose a new password for your Challazo account.'}
           </p>
         </div>
@@ -296,8 +243,7 @@ export default function ForgotPasswordPage() {
               error={errors.email}
               hint="The address you signed up with."
             />
-            {/* Which system to ask first depends on the switch: wait for it. */}
-            <Button type="submit" variant="accent" block loading={loading || !authServiceReady}>
+            <Button type="submit" variant="accent" block loading={loading}>
               Continue
             </Button>
           </form>
@@ -325,34 +271,6 @@ export default function ForgotPasswordPage() {
               extra={<Input label="Email" type="email" value={form.email} disabled readOnly />}
             />
 
-            {/* Mobile: only the last four digits are known here. The SMS goes
-                out on Verify, because Firebase Phone Auth runs in the browser.
-                The new auth service has no mobile step. */}
-            {!isNewService && (
-              <OtpRow
-                label="Mobile"
-                state={verification.phoneState}
-                code={verification.phoneCode}
-                error={verification.phoneError}
-                cooldown={verification.phoneCooldown}
-                canStart={verification.phoneReady}
-                onCodeChange={verification.setPhoneCode}
-                sentTo={mobileLabel}
-                onVerify={verification.sendPhoneOtp}
-                onConfirm={verification.confirmPhoneOtp}
-                onResend={verification.sendPhoneOtp}
-                extra={
-                  <Input
-                    label="Registered mobile"
-                    value={mobileLabel}
-                    disabled
-                    readOnly
-                    hint="Press Verify to text a code to this number."
-                  />
-                }
-              />
-            )}
-
             <Button
               type="button"
               variant="accent"
@@ -364,9 +282,7 @@ export default function ForgotPasswordPage() {
               Continue
             </Button>
             {!verification.bothVerified && (
-              <p className="text-center text-sm text-muted">
-                {isNewService ? 'Confirm the code to continue.' : 'Confirm both codes to continue.'}
-              </p>
+              <p className="text-center text-sm text-muted">Confirm the code to continue.</p>
             )}
             <button
               type="button"
@@ -395,11 +311,6 @@ export default function ForgotPasswordPage() {
             </p>
           </form>
         )}
-
-        {/* Invisible Firebase widget. Kept mounted for the whole page: the
-            verifier is built against this element, and unmounting it between
-            steps leaves a stale widget the next send cannot replace. */}
-        <div id={RECAPTCHA_CONTAINER_ID} />
 
         <p className="text-sm text-center text-muted">
           Remembered it?{' '}

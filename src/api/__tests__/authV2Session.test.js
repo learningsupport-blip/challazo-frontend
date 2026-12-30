@@ -6,7 +6,7 @@ import {
   onSessionExpired,
   setAuthV2Token,
 } from '../client'
-import { authV2Api, shouldUseOldLogin } from '../authV2'
+import { authV2Api, withLoginMessage } from '../authV2'
 
 // fetch is mocked: no test reaches a server.
 const json = (body, status = 200) =>
@@ -102,26 +102,7 @@ describe('API client: new-service session', () => {
     unsubscribe()
   })
 
-  it('drops the session and signs out when the backend says it is not linked', async () => {
-    setAuthV2Token('abc')
-    const expired = vi.fn()
-    const unsubscribe = onSessionExpired(expired)
-    fetchMock.mockResolvedValueOnce(
-      json({ detail: { code: 'AUTH_SERVICE_NOT_LINKED', message: 'Not linked' } }, 409),
-    )
-
-    await expect(api.get('/admin/overview')).rejects.toMatchObject({
-      status: 409,
-      code: 'AUTH_SERVICE_NOT_LINKED',
-    })
-
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(hasAuthV2Session()).toBe(false)
-    expect(expired).toHaveBeenCalledTimes(1)
-    unsubscribe()
-  })
-
-  it('leaves the session alone on any other 409', async () => {
+  it('leaves the session alone on a 409', async () => {
     setAuthV2Token('abc')
     fetchMock.mockResolvedValueOnce(json({ detail: { code: 'EMAIL_TAKEN' } }, 409))
 
@@ -198,21 +179,69 @@ describe('authV2Api', () => {
   })
 })
 
-describe('shouldUseOldLogin', () => {
+describe('authV2Api.changePassword', () => {
+  const BODY = { current_password: 'old1pass', new_password: 'new1pass', confirm_new_password: 'new1pass' }
+
+  it('posts to /auth-v2/change-password with the Bearer token', async () => {
+    setAuthV2Token('t1')
+    fetchMock.mockResolvedValueOnce(json({ message: 'Password changed successfully. Please log in again.' }))
+
+    await authV2Api.changePassword(BODY)
+
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/auth-v2\/change-password$/)
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual(BODY)
+    expect(headerOf(fetchMock.mock.calls[0], 'Authorization')).toBe('Bearer t1')
+  })
+
+  it('treats a wrong current password as an answer: no refresh, no sign-out', async () => {
+    setAuthV2Token('t1')
+    const expired = vi.fn()
+    const unsubscribe = onSessionExpired(expired)
+    fetchMock.mockResolvedValueOnce(
+      json({ detail: { code: 'CURRENT_PASSWORD_INCORRECT', message: 'Current password is incorrect' } }, 401),
+    )
+
+    await expect(authV2Api.changePassword(BODY)).rejects.toMatchObject({
+      status: 401,
+      code: 'CURRENT_PASSWORD_INCORRECT',
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(expired).not.toHaveBeenCalled()
+    expect(hasAuthV2Session()).toBe(true)
+    unsubscribe()
+  })
+
+  it('gets a new token and tries once more when the old one ran out', async () => {
+    setAuthV2Token('old')
+    fetchMock
+      .mockResolvedValueOnce(json({ detail: { code: 'INVALID_TOKEN' } }, 401))
+      .mockResolvedValueOnce(json({ access_token: 'new' }))
+      .mockResolvedValueOnce(json({ message: 'Password changed' }))
+
+    await expect(authV2Api.changePassword(BODY)).resolves.toEqual({ message: 'Password changed' })
+
+    expect(fetchMock.mock.calls[1][0]).toMatch(/\/auth-v2\/refresh$/)
+    expect(headerOf(fetchMock.mock.calls[2], 'Authorization')).toBe('Bearer new')
+  })
+})
+
+describe('withLoginMessage', () => {
+  const UNAVAILABLE = "Sign-in isn't available right now. Try again in a few minutes."
   it.each([
-    ['wrong email or password', { code: 'INVALID_CREDENTIALS', status: 401 }, true],
-    ['service unreachable', { status: 0 }, true],
-    ['proxy not deployed', { status: 404 }, true],
-    ['server error', { status: 502 }, true],
-    ['auth service unavailable', { code: 'AUTH_SERVICE_UNAVAILABLE', status: 502 }, true],
-    ['auth service disabled', { code: 'AUTH_SERVICE_DISABLED', status: 503 }, true],
-    ['auth service timeout', { code: 'AUTH_SERVICE_TIMEOUT', status: 504 }, true],
-    ['not a student account', { code: 'AUTH_SERVICE_STUDENTS_ONLY', status: 403 }, true],
-    ['not linked to its Firebase account', { code: 'AUTH_SERVICE_NOT_LINKED', status: 409 }, true],
-    ['account disabled', { code: 'ACCOUNT_DISABLED', status: 403 }, false],
-    ['evaluator pending', { code: 'EVALUATOR_PENDING', status: 403 }, false],
-    ['bad request', { status: 422 }, false],
-  ])('%s → %s', (_, err, expected) => {
-    expect(shouldUseOldLogin(err)).toBe(expected)
+    ['AUTH_SERVICE_UNAVAILABLE', UNAVAILABLE],
+    ['AUTH_SERVICE_DISABLED', UNAVAILABLE],
+    ['AUTH_SERVICE_TIMEOUT', UNAVAILABLE],
+    ['ACCOUNT_DISABLED', 'This account is disabled. Contact your admin for help.'],
+    ['EVALUATOR_PENDING', expect.stringMatching(/waiting for admin approval/)],
+  ])('%s', (code, message) => {
+    expect(withLoginMessage(Object.assign(new Error('raw'), { code }))).toMatchObject({ message })
+  })
+
+  it('leaves a wrong password as the service said it', () => {
+    const err = Object.assign(new Error('Invalid email or password'), {
+      code: 'INVALID_CREDENTIALS',
+    })
+    expect(withLoginMessage(err).message).toBe('Invalid email or password')
   })
 })

@@ -3,7 +3,6 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import StudentProfileForm from '../StudentProfileForm'
-import { authApi } from '../../../api/auth'
 import { authV2Api } from '../../../api/authV2'
 import { batchesApi, universitiesApi } from '../../../api/universities'
 import { clearQueryCache } from '../../../lib/queryCache'
@@ -11,18 +10,7 @@ import { clearQueryCache } from '../../../lib/queryCache'
 // Every API module the popup touches is mocked: no test reaches a backend.
 vi.mock('../../../api/auth', async (importActual) => {
   const actual = await importActual()
-  return {
-    ...actual,
-    authApi: {
-      registrationConfig: vi.fn(),
-      studentProfileStart: vi.fn(),
-      studentProfileComplete: vi.fn(),
-      registerStart: vi.fn(),
-      sendEmailOtp: vi.fn(),
-      verifyEmailOtp: vi.fn(),
-      verifyPhoneToken: vi.fn(),
-    },
-  }
+  return { ...actual, authApi: {} }
 })
 vi.mock('../../../api/universities', () => ({
   universitiesApi: { list: vi.fn() },
@@ -31,21 +19,7 @@ vi.mock('../../../api/universities', () => ({
 vi.mock('../../../api/authV2', () => ({
   authV2Api: { studentProfileStart: vi.fn(), studentProfileComplete: vi.fn() },
 }))
-const session = { newService: false }
-vi.mock('../../../api/client', () => ({
-  api: {},
-  setCsrfToken: vi.fn(),
-  hasAuthV2Session: () => session.newService,
-}))
-vi.mock('../../../lib/firebase', () => ({ getFirebaseAuth: vi.fn(() => ({})) }))
-vi.mock('../../../lib/firebasePhone', () => ({
-  RECAPTCHA_CONTAINER_ID: 'recaptcha-container',
-  clearRecaptcha: vi.fn(),
-  createRecaptcha: vi.fn(async () => ({})),
-  firebaseCodeMessage: vi.fn(() => 'code error'),
-  firebasePhoneMessage: vi.fn(() => 'phone error'),
-}))
-vi.mock('firebase/auth', () => ({ signInWithPhoneNumber: vi.fn(), signOut: vi.fn() }))
+vi.mock('../../../api/client', () => ({ api: {}, setCsrfToken: vi.fn() }))
 vi.mock('../../../lib/logrocket', () => ({ trackEvent: vi.fn() }))
 
 const auth = { user: null, refresh: vi.fn(), continueAuthV2Session: vi.fn(), logout: vi.fn() }
@@ -79,16 +53,12 @@ function apiError(code, message = code) {
   return Object.assign(new Error(message), { code, data: { detail: { code, message } } })
 }
 
-/** `mobileOtp` is the student mobile OTP switch in the registration config. */
-function renderPopup(user, { mobileOtp = false } = {}) {
+function renderPopup(user) {
   auth.user = user
-  authApi.registrationConfig.mockResolvedValue({
-    student: { email_verification_enabled: true, mobile_verification_enabled: mobileOtp },
-  })
-  authApi.studentProfileStart.mockResolvedValue({
+  authV2Api.studentProfileStart.mockResolvedValue({
     session_id: 'profile-1',
-    mobile_number: '+919876543210',
-    mobile_verification_required: mobileOtp,
+    mobile_number: '9876543210',
+    mobile_verification_required: false,
     product_category: user.product_category,
   })
   const events = userEvent.setup()
@@ -123,10 +93,14 @@ async function pickBatch(user, id) {
 beforeEach(() => {
   vi.clearAllMocks()
   clearQueryCache()
-  session.newService = false
   universitiesApi.list.mockResolvedValue(CAMPUSES)
   batchesApi.list.mockImplementation(async (universityId) => BATCHES[universityId] || [])
-  authApi.studentProfileComplete.mockResolvedValue({ ...NIAT_USER, profile_completed: true })
+  authV2Api.studentProfileComplete.mockResolvedValue({
+    ...NIAT_USER,
+    profile_completed: true,
+    access_token: 'new',
+  })
+  auth.continueAuthV2Session.mockResolvedValue({ ...NIAT_USER, profile_completed: true })
   auth.refresh.mockResolvedValue({ ...NIAT_USER, profile_completed: true })
 })
 
@@ -157,6 +131,13 @@ describe('StudentProfileForm: which fields show', () => {
     expect(screen.queryByLabelText(/^Batch/)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/^NIAT ID/)).not.toBeInTheDocument()
     expect(universitiesApi.list).not.toHaveBeenCalled()
+  })
+
+  it('has no mobile code step', async () => {
+    renderPopup(GENERAL_USER)
+    await mobileInput()
+    expect(screen.queryByRole('button', { name: 'Send OTP' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Verify your mobile/)).not.toBeInTheDocument()
   })
 
   it('offers Log out as the only other way out', async () => {
@@ -190,111 +171,51 @@ describe('StudentProfileForm: campus and batch', () => {
 })
 
 describe('StudentProfileForm: Complete profile', () => {
-  it('sends mobile, campus, batch and NIAT ID for a NIAT product', async () => {
+  it('sends mobile, campus, batch and NIAT ID for a NIAT product, then goes home', async () => {
     const user = renderPopup(NIAT_USER)
-    await user.type(await mobileInput(), '9876543210')
+    await user.type(await mobileInput(), '6305923644')
     await pickCampus(user, 'u-hyd')
     await pickBatch(user, 'b-hyd-25')
     await user.type(niatIdInput(), 'n25h05f9974')
     expect(completeButton()).toBeEnabled()
     await user.click(completeButton())
 
-    await waitFor(() => expect(authApi.studentProfileComplete).toHaveBeenCalledTimes(1))
-    expect(authApi.studentProfileStart).toHaveBeenCalledWith({ mobile_number: '+919876543210' })
-    expect(authApi.studentProfileComplete).toHaveBeenCalledWith({
+    expect(await screen.findByText('Student home')).toBeInTheDocument()
+    // The auth service takes the 10 digits only, without +91.
+    expect(authV2Api.studentProfileStart).toHaveBeenCalledWith({ mobile_number: '6305923644' })
+    expect(authV2Api.studentProfileComplete).toHaveBeenCalledWith({
       session_id: 'profile-1',
-      mobile_number: '+919876543210',
+      mobile_number: '6305923644',
       university_id: 'u-hyd',
       batch_id: 'b-hyd-25',
       niat_id: 'N25H05F9974',
     })
-    expect(await screen.findByText('Student home')).toBeInTheDocument()
+    // The save's new tokens and user carry the session on.
+    expect(auth.continueAuthV2Session).toHaveBeenCalledWith(
+      expect.objectContaining({ access_token: 'new' }),
+    )
+    expect(auth.refresh).not.toHaveBeenCalled()
   })
 
   it('sends only the mobile for a General product', async () => {
-    auth.refresh.mockResolvedValue({ ...GENERAL_USER, profile_completed: true })
+    const saved = { ...GENERAL_USER, profile_completed: true, access_token: 'new' }
+    authV2Api.studentProfileComplete.mockResolvedValue(saved)
+    auth.continueAuthV2Session.mockResolvedValue({ ...GENERAL_USER, profile_completed: true })
     const user = renderPopup(GENERAL_USER)
     const mobile = await mobileInput()
     expect(completeButton()).toBeDisabled()
     await user.type(mobile, '9876543210')
     await user.click(completeButton())
 
-    await waitFor(() => expect(authApi.studentProfileComplete).toHaveBeenCalledTimes(1))
-    expect(authApi.studentProfileComplete).toHaveBeenCalledWith({
-      session_id: 'profile-1',
-      mobile_number: '+919876543210',
-    })
-    expect(await screen.findByText('Student home')).toBeInTheDocument()
-  })
-
-  it('saves through the new auth service, with no mobile OTP, for its users', async () => {
-    session.newService = true
-    authV2Api.studentProfileStart.mockResolvedValue({
-      session_id: 'v2-profile',
-      mobile_number: '+919876543210',
-      mobile_verification_required: false,
-      product_category: 'GENERAL',
-    })
-    const saved = { ...GENERAL_USER, profile_completed: true, access_token: 'new' }
-    authV2Api.studentProfileComplete.mockResolvedValue(saved)
-    auth.continueAuthV2Session.mockResolvedValue({ ...GENERAL_USER, profile_completed: true })
-    // The config still asks for the mobile OTP: the new service has none.
-    const user = renderPopup(GENERAL_USER, { mobileOtp: true })
-    const mobile = await mobileInput()
-    expect(screen.queryByRole('button', { name: 'Send OTP' })).not.toBeInTheDocument()
-    await user.type(mobile, '9876543210')
-    await user.click(completeButton())
-
     await screen.findByText('Student home')
-    // The auth service takes the 10 digits only, without +91.
-    expect(authV2Api.studentProfileStart).toHaveBeenCalledWith({ mobile_number: '9876543210' })
     expect(authV2Api.studentProfileComplete).toHaveBeenCalledWith({
-      session_id: 'v2-profile',
+      session_id: 'profile-1',
       mobile_number: '9876543210',
     })
-    expect(authApi.studentProfileStart).not.toHaveBeenCalled()
-    expect(authApi.studentProfileComplete).not.toHaveBeenCalled()
-    // The save's new tokens and user carry the session on, straight to home.
-    expect(auth.continueAuthV2Session).toHaveBeenCalledWith(saved)
-    expect(auth.refresh).not.toHaveBeenCalled()
-  })
-
-  it('takes a NIAT student of the new auth service straight home after saving', async () => {
-    session.newService = true
-    authV2Api.studentProfileStart.mockResolvedValue({
-      session_id: 'v2-profile',
-      mobile_verification_required: false,
-      product_category: 'NIAT',
-    })
-    const saved = { ...NIAT_USER, profile_completed: true, access_token: 'new' }
-    authV2Api.studentProfileComplete.mockResolvedValue(saved)
-    auth.continueAuthV2Session.mockResolvedValue({ ...NIAT_USER, profile_completed: true })
-    const user = renderPopup(NIAT_USER)
-    await user.type(await mobileInput(), '6305923644')
-    await pickCampus(user, 'u-hyd')
-    await pickBatch(user, 'b-hyd-25')
-    await user.type(niatIdInput(), 'N25H05F9974')
-    await user.click(completeButton())
-
-    expect(await screen.findByText('Student home')).toBeInTheDocument()
-    expect(authV2Api.studentProfileComplete).toHaveBeenCalledWith({
-      session_id: 'v2-profile',
-      mobile_number: '6305923644',
-      university_id: 'u-hyd',
-      batch_id: 'b-hyd-25',
-      niat_id: 'N25H05F9974',
-    })
     expect(auth.continueAuthV2Session).toHaveBeenCalledWith(saved)
   })
 
-  it('fixes +91 and asks for exactly 10 digits for new auth service users', async () => {
-    session.newService = true
-    authV2Api.studentProfileStart.mockResolvedValue({
-      session_id: 'v2-profile',
-      mobile_verification_required: false,
-      product_category: 'GENERAL',
-    })
-    authV2Api.studentProfileComplete.mockResolvedValue({ access_token: 'new', profile_completed: true })
+  it('fixes +91 and asks for exactly 10 digits', async () => {
     auth.continueAuthV2Session.mockResolvedValue({ ...GENERAL_USER, profile_completed: true })
     const user = renderPopup(GENERAL_USER)
     const mobile = await mobileInput()
@@ -319,37 +240,14 @@ describe('StudentProfileForm: Complete profile', () => {
 
     await screen.findByText('Student home')
     expect(authV2Api.studentProfileComplete).toHaveBeenCalledWith({
-      session_id: 'v2-profile',
+      session_id: 'profile-1',
       mobile_number: '6305923644',
     })
   })
 
-  it('keeps the country picker and the full number for the old flow', async () => {
+  it('shows MOBILE_TAKEN under the mobile field', async () => {
     const user = renderPopup(GENERAL_USER)
-    const mobile = await mobileInput()
-    expect(within(fieldOf(mobile)).getByLabelText('Country code').tagName).toBe('SELECT')
-    await user.type(mobile, '6305923644')
-    await user.click(completeButton())
-    await waitFor(() => expect(authApi.studentProfileComplete).toHaveBeenCalledTimes(1))
-    expect(authApi.studentProfileStart).toHaveBeenCalledWith({ mobile_number: '+916305923644' })
-  })
-
-  it('shows MOBILE_TAKEN under the mobile field when sending the OTP', async () => {
-    const user = renderPopup(GENERAL_USER, { mobileOtp: true })
-    authApi.studentProfileStart.mockRejectedValue(apiError('MOBILE_TAKEN'))
-    const mobile = await mobileInput()
-    await user.type(mobile, '9876543210')
-    await user.click(screen.getByRole('button', { name: 'Send OTP' }))
-
-    expect(
-      await within(fieldOf(mobile)).findByText('That mobile number is already used by another account.'),
-    ).toBeInTheDocument()
-    expect(completeButton()).toBeDisabled()
-  })
-
-  it('shows MOBILE_TAKEN under the mobile field when saving', async () => {
-    const user = renderPopup(GENERAL_USER)
-    authApi.studentProfileStart.mockRejectedValue(apiError('MOBILE_TAKEN'))
+    authV2Api.studentProfileStart.mockRejectedValue(apiError('MOBILE_TAKEN'))
     const mobile = await mobileInput()
     await user.type(mobile, '9876543210')
     await user.click(completeButton())
@@ -357,11 +255,11 @@ describe('StudentProfileForm: Complete profile', () => {
     expect(
       await within(fieldOf(mobile)).findByText('That mobile number is already used by another account.'),
     ).toBeInTheDocument()
-    expect(authApi.studentProfileComplete).not.toHaveBeenCalled()
+    expect(authV2Api.studentProfileComplete).not.toHaveBeenCalled()
   })
 
   it('shows NIAT_ID_TAKEN under the NIAT ID field', async () => {
-    authApi.studentProfileComplete.mockRejectedValue(apiError('NIAT_ID_TAKEN'))
+    authV2Api.studentProfileComplete.mockRejectedValue(apiError('NIAT_ID_TAKEN'))
     const user = renderPopup(NIAT_USER)
     await user.type(await mobileInput(), '9876543210')
     await pickCampus(user, 'u-hyd')
@@ -373,5 +271,31 @@ describe('StudentProfileForm: Complete profile', () => {
       await within(fieldOf(niatIdInput())).findByText('That NIAT ID is already registered.'),
     ).toBeInTheDocument()
     expect(screen.queryByText('Student home')).not.toBeInTheDocument()
+  })
+
+  it('opens a new session on the next save when the old one has expired', async () => {
+    authV2Api.studentProfileComplete
+      .mockRejectedValueOnce(apiError('SESSION_EXPIRED'))
+      .mockResolvedValueOnce({ ...GENERAL_USER, profile_completed: true, access_token: 'new' })
+    auth.continueAuthV2Session.mockResolvedValue({ ...GENERAL_USER, profile_completed: true })
+    const user = renderPopup(GENERAL_USER)
+    await user.type(await mobileInput(), '9876543210')
+    await user.click(completeButton())
+
+    expect(
+      await screen.findByText('Your session expired. Select Complete profile again.'),
+    ).toBeInTheDocument()
+    authV2Api.studentProfileStart.mockResolvedValue({
+      session_id: 'profile-2',
+      product_category: 'GENERAL',
+    })
+    await user.click(completeButton())
+
+    await screen.findByText('Student home')
+    expect(authV2Api.studentProfileStart).toHaveBeenCalledTimes(2)
+    expect(authV2Api.studentProfileComplete).toHaveBeenLastCalledWith({
+      session_id: 'profile-2',
+      mobile_number: '9876543210',
+    })
   })
 })

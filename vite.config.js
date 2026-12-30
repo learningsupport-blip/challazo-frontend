@@ -72,7 +72,7 @@ export default defineConfig(({ mode }) => {
       babel({ presets: [reactCompilerPreset()] }),
     ],
     server: {
-      // Firebase Phone Auth rejects localhost — bind 127.0.0.1 for local dev.
+      // Local dev runs on 127.0.0.1.
       host: '127.0.0.1',
       port: 5173,
       proxy: Object.fromEntries(

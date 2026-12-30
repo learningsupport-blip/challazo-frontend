@@ -40,12 +40,11 @@ export const AUTH_ERROR = {
   // Post-login verification popup.
   VERIFICATION_NOT_REQUIRED: 'VERIFICATION_NOT_REQUIRED',
   ALREADY_VERIFIED: 'ALREADY_VERIFIED',
-  // Password reset only.
+  // Password reset and login.
   ACCOUNT_NOT_FOUND: 'ACCOUNT_NOT_FOUND',
   ACCOUNT_DISABLED: 'ACCOUNT_DISABLED',
   // A new password that breaks the rule (staff create, change password, reset).
   WEAK_PASSWORD: 'WEAK_PASSWORD',
-  PHONE_NOT_ON_FILE: 'PHONE_NOT_ON_FILE',
   IDENTIFIER_MISMATCH: 'IDENTIFIER_MISMATCH',
   PURPOSE_MISMATCH: 'PURPOSE_MISMATCH',
   // Sign-up V2: the product dropdown.
@@ -60,6 +59,9 @@ export const AUTH_ERROR = {
   CAMPUS_NOT_NIAT: 'CAMPUS_NOT_NIAT',
   BATCH_REQUIRED: 'BATCH_REQUIRED',
   PROFILE_ALREADY_COMPLETE: 'PROFILE_ALREADY_COMPLETE',
+  // Evaluator sign-up: the auth service made the account, the backend could
+  // not save it for admins. Try again.
+  EVALUATOR_NOT_SAVED: 'EVALUATOR_NOT_SAVED',
   // Product Management (admin).
   PRODUCT_EXISTS: 'PRODUCT_EXISTS',
   GENERAL_PRODUCT_EXISTS: 'GENERAL_PRODUCT_EXISTS',
@@ -122,6 +124,7 @@ const MESSAGES = {
   [AUTH_ERROR.CAMPUS_NOT_NIAT]: 'Select a NIAT campus.',
   [AUTH_ERROR.BATCH_REQUIRED]: 'Select your batch.',
   [AUTH_ERROR.PROFILE_ALREADY_COMPLETE]: 'Your profile is already complete.',
+  [AUTH_ERROR.EVALUATOR_NOT_SAVED]: 'Your registration could not be saved. Please try again.',
   [AUTH_ERROR.PRODUCT_EXISTS]: 'A product with this name already exists.',
   [AUTH_ERROR.GENERAL_PRODUCT_EXISTS]: 'There is already a General product. Only one is allowed.',
   [AUTH_ERROR.GENERAL_PRODUCT_LOCKED]:
@@ -172,32 +175,69 @@ export function weakPasswordMessage(err) {
   return err?.data?.detail?.message || err?.message || PASSWORD_RULE_ERROR
 }
 
+/**
+ * The auth service's password fields, by the name its 422 VALIDATION_ERROR
+ * uses, → the form field the message goes under. The `*_matching` names are
+ * its "do not match" checks.
+ */
+const PASSWORD_FIELDS = {
+  password: 'password',
+  new_password: 'password',
+  confirm_password: 'confirm_password',
+  confirm_new_password: 'confirm_password',
+  confirm_password_matching: 'confirm_password',
+  confirm_new_password_matching: 'confirm_password',
+  current_password: 'current_password',
+}
+
+/**
+ * Messages for the password fields, as `{ password, confirm_password,
+ * current_password }` (only the ones that apply), or null when the error is
+ * not about a password.
+ *
+ * WEAK_PASSWORD goes under `password`. A 422 VALIDATION_ERROR from the auth
+ * service reads "field: message; field: message"; each part about a password
+ * field goes under that field, without the field name.
+ */
+export function passwordFieldErrors(err) {
+  const weak = weakPasswordMessage(err)
+  if (weak) return { password: weak }
+  if (authErrorCode(err) !== 'VALIDATION_ERROR') return null
+  const message = String(err?.data?.detail?.message || err?.message || '')
+  const errors = {}
+  for (const part of message.split(';')) {
+    const match = part.trim().match(/^([a-z_]+):\s*(.+)$/)
+    const field = match && PASSWORD_FIELDS[match[1]]
+    if (field && !errors[field]) errors[field] = match[2].trim()
+  }
+  return Object.keys(errors).length ? errors : null
+}
+
 /** Form field a failure should be reported against, or '' for form-level. */
 export function authErrorField(err) {
   return FIELD_BY_CODE[authErrorCode(err)] || ''
 }
 
 /**
- * Password reset says some of these differently.
+ * Password reset (the auth service, email code only) says some of these
+ * differently.
  *
  * The shared copy talks about "your registration session" and "creating your
  * account", which is wrong for someone who already has one. Only the codes
  * that need different words appear here; everything else falls through to the
- * shared map.
+ * shared map. Start and send-otp allow one code a minute and five an hour per
+ * email (429 RESEND_COOLDOWN / RATE_LIMITED).
  */
 const RESET_MESSAGES = {
   [AUTH_ERROR.ACCOUNT_NOT_FOUND]: 'No account found with this email address.',
-  [AUTH_ERROR.PHONE_NOT_ON_FILE]:
-    'This account has no mobile number on file, so it cannot be reset here. Contact support.',
-  [AUTH_ERROR.NOT_VERIFIED]:
-    'Verify your email and mobile number before setting a new password.',
-  [AUTH_ERROR.IDENTIFIER_MISMATCH]:
-    'These details do not match the ones you verified. Start again.',
+  [AUTH_ERROR.ACCOUNT_DISABLED]:
+    'This account is disabled, so its password cannot be reset. Contact support.',
+  [AUTH_ERROR.RATE_LIMITED]:
+    'Too many codes for this email. You can ask for 5 codes an hour, so try again later.',
+  [AUTH_ERROR.NOT_VERIFIED]: 'Verify your email before setting a new password.',
   [AUTH_ERROR.PURPOSE_MISMATCH]: 'That link is for a different flow. Start again.',
   [AUTH_ERROR.EMAIL_MISMATCH]:
     'This email no longer matches your reset session. Start again.',
-  [AUTH_ERROR.PHONE_MISMATCH]:
-    'This mobile number no longer matches your reset session. Start again.',
   [AUTH_ERROR.SESSION_NOT_FOUND]: 'Your reset session is no longer available. Start again.',
   [AUTH_ERROR.SESSION_EXPIRED]:
     'Your reset session has expired. Reset sessions last 30 minutes — start again.',
@@ -205,6 +245,9 @@ const RESET_MESSAGES = {
 
 /** Human-readable text for a password-reset failure. */
 export function passwordResetErrorMessage(err, fallback = 'Something went wrong. Try again.') {
+  if (authErrorCode(err) === AUTH_ERROR.RESEND_COOLDOWN) {
+    return `A code was sent to this email less than a minute ago. Wait ${resendCooldownSeconds(err)} seconds and try again.`
+  }
   return RESET_MESSAGES[authErrorCode(err)] || authErrorMessage(err, fallback)
 }
 
@@ -216,7 +259,6 @@ const DEAD_SESSION_CODES = [
   AUTH_ERROR.SESSION_EXPIRED,
   AUTH_ERROR.SESSION_NOT_FOUND,
   AUTH_ERROR.PURPOSE_MISMATCH,
-  AUTH_ERROR.IDENTIFIER_MISMATCH,
 ]
 
 /** Should the reset flow throw this session away and restart from step one? */

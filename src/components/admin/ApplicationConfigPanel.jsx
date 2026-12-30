@@ -30,14 +30,15 @@ const GROUPS = [
   },
 ]
 
-const CHANNELS = [
-  { key: 'email', label: 'Email', field: 'email_verification_enabled' },
-  { key: 'mobile', label: 'Mobile number', field: 'mobile_verification_enabled' },
-]
+// Email code only: there is no mobile code any more.
+const CHANNELS = [{ key: 'email', label: 'Email', field: 'email_verification_enabled' }]
+
+/** The stored mobile flag, sent back unchanged on save: there is no switch for it. */
+const MOBILE_FIELD = 'mobile_verification_enabled'
 
 /**
- * `{ student: { email, mobile }, evaluator: …, application_access: … }`. A
- * response without a group (an older API) falls back to the top-level pair.
+ * `{ student: { email }, evaluator: …, application_access: … }`. A response
+ * without a group (an older API) falls back to the top-level pair.
  */
 const switchesOf = (payload) =>
   Object.fromEntries(
@@ -57,10 +58,10 @@ const anySwitchOn = (switches) =>
   GROUPS.some(({ key }) => CHANNELS.some((c) => switches[key][c.key]))
 
 /**
- * Super Admin: whether registration asks for an email and a mobile OTP, set
- * separately for students, evaluators and Application Access (admin and
- * custom accounts, at first login). Super Admin is never asked to verify. A
- * box that is off still collects the field; it just skips the code.
+ * Super Admin: whether registration asks for an email code, set separately
+ * for students, evaluators and Application Access (admin and custom accounts,
+ * at first login). Super Admin is never asked to verify. A box that is off
+ * still collects the email; it just skips the code.
  *
  * Turning a switch back on does not prompt anyone by itself. People who
  * registered while it was off wait until Send verification marks a batch of
@@ -130,10 +131,16 @@ export default function ApplicationConfigPanel() {
     // Profile Password.
     // All three groups are written together.
     const body = Object.fromEntries(
-      GROUPS.map(({ key }) => [
-        key,
-        Object.fromEntries(CHANNELS.map((c) => [c.field, switches[key][c.key]])),
-      ]),
+      GROUPS.map(({ key }) => {
+        const stored = state?.[key] || state
+        return [
+          key,
+          {
+            ...Object.fromEntries(CHANNELS.map((c) => [c.field, switches[key][c.key]])),
+            [MOBILE_FIELD]: stored?.[MOBILE_FIELD] !== false,
+          },
+        ]
+      }),
     )
     const payload = await adminApi
       .updateRegistrationSettings(body)
@@ -175,7 +182,7 @@ export default function ApplicationConfigPanel() {
         <div>
           <h3>Application config</h3>
           <p className="text-sm text-muted">
-            Email and mobile verification for students, evaluators and Application Access.
+            Email verification for students, evaluators and Application Access.
           </p>
         </div>
         <Icon name="settings" size={20} className="text-muted" />
@@ -227,8 +234,8 @@ export default function ApplicationConfigPanel() {
                 ))}
               </div>
               <p className="text-[12.5px] text-muted">
-                Super Admin is never asked to verify. A box that is off still collects the email or
-                mobile number; it is stored as not verified.
+                Super Admin is never asked to verify. A box that is off still collects the email;
+                it is stored as not verified.
               </p>
 
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -320,8 +327,7 @@ export default function ApplicationConfigPanel() {
               </div>
               {!anyOn && (
                 <p className="text-[12.5px] text-muted">
-                  Turn email or mobile verification on for at least one group (and save) before
-                  sending it.
+                  Turn email verification on for at least one group (and save) before sending it.
                 </p>
               )}
             </div>

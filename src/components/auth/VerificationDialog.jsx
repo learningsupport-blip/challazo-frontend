@@ -2,9 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { authApi } from '../../api/auth'
 import { AUTH_ERROR, authErrorCode, authErrorMessage } from '../../api/authErrors'
 import { useAuth } from '../../hooks/useAuth'
-import { VERIFY, useRegistrationVerification } from '../../hooks/useRegistrationVerification'
-import { RECAPTCHA_CONTAINER_ID } from '../../lib/firebasePhone'
-import { formatMobile } from '../../utils/format'
+import { useRegistrationVerification } from '../../hooks/useRegistrationVerification'
 import Alert from '../ui/Alert'
 import Button from '../ui/Button'
 import Input from '../ui/Input'
@@ -14,7 +12,7 @@ import OtpRow from './OtpRow'
 /** Codes meaning there is nothing left to verify: re-read the account and close. */
 const NOTHING_TO_DO = [AUTH_ERROR.ALREADY_VERIFIED, AUTH_ERROR.VERIFICATION_NOT_REQUIRED]
 
-/** The OTP steps for one verification session (the account's own email / mobile). */
+/** The email code step for one verification session (the account's own email). */
 function VerificationSteps({ session, onSignOut }) {
   const { setUser, refresh } = useAuth()
   const [completing, setCompleting] = useState(false)
@@ -22,17 +20,12 @@ function VerificationSteps({ session, onSignOut }) {
   const [fieldError, setFieldError] = useState('')
   const triedRef = useRef(false)
 
-  const emailRequired = session.email_required === true
-  const phoneRequired = session.mobile_required === true
-
   const verification = useRegistrationVerification({
-    // The session already carries both identifiers: verify against it, never
-    // re-bind. Neither value is editable here.
+    // The session already carries the email: verify against it, never
+    // re-bind. It is not editable here.
     sessionId: session.session_id,
     email: session.email || '',
-    phoneNumber: session.mobile_number || '',
-    emailRequired,
-    phoneRequired,
+    emailRequired: true,
     onFieldError: (_field, message) => setFieldError(message),
   })
 
@@ -53,12 +46,12 @@ function VerificationSteps({ session, onSignOut }) {
       return null
     })
     setCompleting(false)
-    // The profile replaces the signed-in user; the gate closes once both
-    // verification_due flags are false.
+    // The profile replaces the signed-in user; the gate closes once
+    // verification_due.email is false.
     if (profile) setUser((current) => (current ? { ...current, ...profile } : profile))
   }
 
-  // Finish on its own as soon as every required channel is green (once).
+  // Finish on its own as soon as the email is verified (once).
   const ready = verification.bothVerified
   useEffect(() => {
     if (!ready || triedRef.current) return undefined
@@ -74,47 +67,20 @@ function VerificationSteps({ session, onSignOut }) {
       {fieldError && <Alert variant="danger">{fieldError}</Alert>}
       {completeError && <Alert variant="danger">{completeError}</Alert>}
 
-      {emailRequired && (
-        <OtpRow
-          label="Email"
-          state={verification.emailState}
-          code={verification.emailCode}
-          error={verification.emailError}
-          cooldown={verification.emailCooldown}
-          canStart={verification.emailReady}
-          onCodeChange={verification.setEmailCode}
-          sentTo={verification.email}
-          onVerify={verification.sendEmailOtp}
-          onConfirm={verification.confirmEmailOtp}
-          onResend={verification.sendEmailOtp}
-          extra={<Input label="Email" type="email" value={session.email || ''} readOnly disabled />}
-        />
-      )}
-
-      {phoneRequired && (
-        <OtpRow
-          label="Mobile"
-          state={verification.phoneState}
-          code={verification.phoneCode}
-          error={verification.phoneError}
-          cooldown={verification.phoneCooldown}
-          canStart={verification.phoneReady}
-          onCodeChange={verification.setPhoneCode}
-          sentTo={verification.phoneE164}
-          onVerify={verification.sendPhoneOtp}
-          onConfirm={verification.confirmPhoneOtp}
-          onResend={verification.sendPhoneOtp}
-          extra={
-            <Input
-              label="Mobile number"
-              value={formatMobile(session.mobile_number || '')}
-              readOnly
-              disabled
-            />
-          }
-        />
-      )}
-      <div id={RECAPTCHA_CONTAINER_ID} />
+      <OtpRow
+        label="Email"
+        state={verification.emailState}
+        code={verification.emailCode}
+        error={verification.emailError}
+        cooldown={verification.emailCooldown}
+        canStart={verification.emailReady}
+        onCodeChange={verification.setEmailCode}
+        sentTo={verification.email}
+        onVerify={verification.sendEmailOtp}
+        onConfirm={verification.confirmEmailOtp}
+        onResend={verification.sendEmailOtp}
+        extra={<Input label="Email" type="email" value={session.email || ''} readOnly disabled />}
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4">
         <button type="button" className="link-btn text-sm" onClick={onSignOut}>
@@ -129,20 +95,15 @@ function VerificationSteps({ session, onSignOut }) {
           {ready ? 'Continue' : 'Verify to continue'}
         </Button>
       </div>
-
-      {(verification.emailState === VERIFY.VERIFIED || verification.phoneState === VERIFY.VERIFIED) &&
-        !ready && (
-          <p className="text-center text-[12.5px] text-muted">One more to go.</p>
-        )}
     </div>
   )
 }
 
 /**
- * The blocking verification popup. Opens a session for the account's own email
- * and mobile (POST /auth/verification/start), shows a Verify step only for the
- * channels that are required, and finishes with /auth/verification/complete.
- * It cannot be dismissed — only signing out leaves it.
+ * The blocking verification popup. Opens a session for the account's own
+ * email (POST /auth/verification/start), asks for the email code, and
+ * finishes with /auth/verification/complete. It cannot be dismissed — only
+ * signing out leaves it.
  */
 export default function VerificationDialog() {
   const { refresh, logout } = useAuth()
@@ -192,7 +153,7 @@ export default function VerificationDialog() {
             Verify your account
           </h2>
           <p className="mt-1 text-[13.5px] text-muted">
-            Confirm the contact details on your account to keep using Challazo. This takes a minute.
+            Confirm the email on your account to keep using Challazo. This takes a minute.
           </p>
         </div>
         <div className="px-6 py-5">

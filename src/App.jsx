@@ -70,7 +70,7 @@ const AccessUsersPage = lazy(() => import('./pages/admin/access/AccessUsersPage'
 // Carries recharts, so only Super Admin ever downloads it.
 const ApplicationLogsPage = lazy(() => import('./pages/admin/access/ApplicationLogsPage'))
 const NoAccessPage = lazy(() => import('./pages/admin/NoAccessPage'))
-// Pulls in Firebase Phone Auth, so only loaded for someone who needs it.
+// Only needed once, on first sign-in, so loaded on demand.
 const ProfileCompletionPage = lazy(() => import('./pages/auth/ProfileCompletionPage'))
 const ChangePasswordPage = lazy(() => import('./pages/settings/ChangePasswordPage'))
 const MetricScoringPage = lazy(() => import('./pages/MetricScoringPage'))

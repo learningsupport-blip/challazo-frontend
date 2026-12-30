@@ -1,93 +1,67 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import MobileField from './MobileField'
-import OtpRow from './OtpRow'
 import Alert from '../ui/Alert'
 import Button from '../ui/Button'
 import Input, { Select } from '../ui/Input'
-import { LoadingBlock } from '../ui/Spinner'
 import { MONO } from '../drop/theme'
 import { useDropSurface } from '../drop/useDropSurface'
-import { authApi } from '../../api/auth'
 import { authV2Api } from '../../api/authV2'
-import { hasAuthV2Session } from '../../api/client'
 import { AUTH_ERROR, authErrorCode, authErrorField, authErrorMessage } from '../../api/authErrors'
 import { PRODUCT_CATEGORIES } from '../../api/products'
 import { batchesApi, universitiesApi } from '../../api/universities'
 import { useAsync } from '../../hooks/useAsync'
 import { useAuth } from '../../hooks/useAuth'
-import { useRegistrationConfig } from '../../hooks/useRegistrationConfig'
-import { VERIFY, useRegistrationVerification } from '../../hooks/useRegistrationVerification'
 import { queryKeys } from '../../lib/queryKeys'
-import { RECAPTCHA_CONTAINER_ID } from '../../lib/firebasePhone'
 import { trackEvent } from '../../lib/logrocket'
 import { homePath } from '../../utils/access'
-import { COLLEGE_TYPES, VERIFICATION_GROUPS } from '../../utils/constants'
-import { validateStudentProfileForm } from '../../utils/validators'
+import { COLLEGE_TYPES } from '../../utils/constants'
+import { isE164, toE164, validateStudentProfileForm } from '../../utils/validators'
 
 /** Shown as the placeholder and an example under the field — not a rule. */
 const NIAT_ID_SAMPLE = 'N25H05F9974'
 
 const NO_BATCHES_MESSAGE = 'No batches are available for this campus.'
 
-/** Codes that belong under the mobile field on this page. */
-const MOBILE_CODES = [
-  AUTH_ERROR.MOBILE_TAKEN,
-  AUTH_ERROR.NOT_VERIFIED,
-  AUTH_ERROR.IDENTIFIER_MISMATCH,
-]
-
-/** Codes meaning the verification session is gone: verify the mobile again. */
+/** Codes meaning the profile session is gone: the next save opens a new one. */
 const DEAD_SESSION_CODES = [
   AUTH_ERROR.SESSION_EXPIRED,
   AUTH_ERROR.SESSION_NOT_FOUND,
-  AUTH_ERROR.NOT_VERIFIED,
   AUTH_ERROR.IDENTIFIER_MISMATCH,
 ]
 
-const PROFILE_MESSAGES = {
-  [AUTH_ERROR.NOT_VERIFIED]: 'Verify your mobile number before saving your profile.',
-  [AUTH_ERROR.IDENTIFIER_MISMATCH]: 'This is not the number you verified. Verify it again.',
-  [AUTH_ERROR.SESSION_EXPIRED]: 'Your verification expired. Verify your mobile number again.',
-  [AUTH_ERROR.SESSION_NOT_FOUND]: 'Your verification expired. Verify your mobile number again.',
-}
+const SESSION_GONE_MESSAGE = 'Your session expired. Select Complete profile again.'
 
 const profileMessage = (err, fallback) =>
-  PROFILE_MESSAGES[authErrorCode(err)] || authErrorMessage(err, fallback)
+  DEAD_SESSION_CODES.includes(authErrorCode(err))
+    ? SESSION_GONE_MESSAGE
+    : authErrorMessage(err, fallback)
 
+/** Field for a failure, or '' for the form-level alert. */
 function profileErrorField(err) {
-  if (MOBILE_CODES.includes(authErrorCode(err))) return 'mobile_national'
+  if (authErrorCode(err) === AUTH_ERROR.MOBILE_TAKEN) return 'mobile_national'
+  if (DEAD_SESSION_CODES.includes(authErrorCode(err))) return ''
   return authErrorField(err)
 }
 
 /** A campus with no college type is NIAT, as everywhere else. */
 const isNiatCampus = (campus) => (campus?.college_type || COLLEGE_TYPES.NIAT) === COLLEGE_TYPES.NIAT
 
+/** The auth service takes the 10 digits only, without +91. */
+const tenDigits = (e164) => e164.replace(/^\+91/, '')
+
 /**
  * First login after the short (V2) sign-up: a popup that cannot be closed
  * until the profile is saved; the only other way out is Log out.
  *
- * Every product: the portal linked mobile number, verified with Firebase Phone
- * Auth on a session from /auth/student-profile/start (skipped while the
- * student mobile OTP is switched off). NIAT product: also campus, batch and
- * NIAT ID.
+ * Every product: the portal linked mobile number (Indian, 10 digits; no
+ * code is sent to it). NIAT product: also campus, batch and NIAT ID. Saved
+ * on the auth service through /auth-v2/student-profile/start and complete.
  */
 export default function StudentProfileForm() {
-  const { ready, phoneRequired } = useRegistrationConfig(VERIFICATION_GROUPS.STUDENT)
-  // Someone who signed up through the new auth service saves the profile
-  // there too. It has no mobile OTP, so that step is off for them.
-  const isNewService = hasAuthV2Session()
   return (
     <ProfileDialog>
-      {ready ? (
-        <StudentProfileFields
-          api={isNewService ? authV2Api : authApi}
-          configPhoneRequired={isNewService ? false : phoneRequired}
-          indiaOnly={isNewService}
-        />
-      ) : (
-        <LoadingBlock label="Loading…" />
-      )}
+      <StudentProfileFields />
     </ProfileDialog>
   )
 }
@@ -128,12 +102,7 @@ function ProfileDialog({ children }) {
   )
 }
 
-/**
- * The new auth service takes Indian numbers only, as the 10 digits without +91.
- * With `indiaOnly` the dialling code is fixed to +91 and the number is sent bare.
- */
-function StudentProfileFields({ api: authClient = authApi, configPhoneRequired, indiaOnly = false }) {
-  const mobileToSend = (e164) => (indiaOnly ? e164.replace(/^\+91/, '') : e164)
+function StudentProfileFields() {
   const navigate = useNavigate()
   const { user, refresh, continueAuthV2Session } = useAuth()
   const [form, setForm] = useState({
@@ -146,31 +115,24 @@ function StudentProfileFields({ api: authClient = authApi, configPhoneRequired, 
   const [errors, setErrors] = useState({})
   const [submitError, setSubmitError] = useState('')
   const [saving, setSaving] = useState(false)
-  // What /student-profile/start last said about the OTP (null until it is called).
-  // It wins over the config, which may have changed since the page loaded.
-  const [serverOtp, setServerOtp] = useState(null)
   const [startCategory, setStartCategory] = useState('')
 
-  const phoneRequired = serverOtp ?? configPhoneRequired
   const isNiat = (startCategory || user?.product_category) === PRODUCT_CATEGORIES.NIAT
 
-  const verification = useRegistrationVerification({
-    emailRequired: false,
-    phoneRequired,
-    startSession: async ({ mobile }) => {
-      const data = await authClient.studentProfileStart({ mobile_number: mobileToSend(mobile) })
-      if (typeof data?.mobile_verification_required === 'boolean') {
-        setServerOtp(data.mobile_verification_required)
-      }
-      if (data?.product_category) setStartCategory(data.product_category)
-      return data?.session_id
-    },
-    // The sign-in email: the session only checks the mobile, but the hook keys on both.
-    email: user?.email || '',
-    countryCode: form.country_code,
-    mobileNational: form.mobile_national,
-    onFieldError: (field, message) => setErrors((prev) => ({ ...prev, [field]: message })),
-  })
+  // No code to confirm: the session is opened at save, for the number on
+  // screen, and reused while the number stays the same.
+  const sessionRef = useRef({ id: '', mobile: '' })
+  const phoneE164 = toE164(form.country_code, form.mobile_national)
+  const phoneReady = isE164(phoneE164)
+
+  const profileSession = async (mobile) => {
+    if (sessionRef.current.id && sessionRef.current.mobile === mobile) return sessionRef.current.id
+    const data = await authV2Api.studentProfileStart({ mobile_number: mobile })
+    if (data?.product_category) setStartCategory(data.product_category)
+    if (!data?.session_id) throw new Error('Could not save your profile. Try again.')
+    sessionRef.current = { id: data.session_id, mobile }
+    return data.session_id
+  }
 
   // NIAT campuses only (public list).
   const {
@@ -211,11 +173,8 @@ function StudentProfileFields({ api: authClient = authApi, configPhoneRequired, 
     !!universityId && !batchesError && (!batchesCurrent || (batchesFetching && !batchData))
   const noBatches = batchesCurrent && !batchesLoading && !batchesError && batches.length === 0
 
-  const fieldErrors = validateStudentProfileForm(form, { niat: isNiat, tenDigits: indiaOnly })
-  const canSubmit =
-    verification.bothVerified && !noBatches && Object.keys(fieldErrors).length === 0 && !saving
-
-  const startedCheck = verification.phoneState !== VERIFY.IDLE
+  const fieldErrors = validateStudentProfileForm(form, { niat: isNiat })
+  const canSubmit = !noBatches && Object.keys(fieldErrors).length === 0 && !saving
 
   const clearError = (...keys) => {
     setErrors((prev) => {
@@ -232,10 +191,6 @@ function StudentProfileFields({ api: authClient = authApi, configPhoneRequired, 
     const value = key === 'niat_id' ? event.target.value.toUpperCase() : event.target.value
     setForm((current) => ({ ...current, [key]: value }))
     clearError(key)
-    // A new number needs a new session and a new code.
-    if ((key === 'mobile_national' || key === 'country_code') && startedCheck) {
-      verification.restartPhoneVerification()
-    }
   }
 
   // Batches belong to one campus: a new campus clears the batch.
@@ -247,21 +202,18 @@ function StudentProfileFields({ api: authClient = authApi, configPhoneRequired, 
 
   const handleSubmit = async (event) => {
     event.preventDefault()
-    const validation = validateStudentProfileForm(form, { niat: isNiat, tenDigits: indiaOnly })
+    const validation = validateStudentProfileForm(form, { niat: isNiat })
     setErrors(validation)
     if (Object.keys(validation).length) return
-    if (!verification.bothVerified) {
-      setErrors((prev) => ({ ...prev, mobile_national: 'Verify your mobile number first' }))
-      return
-    }
 
     setSaving(true)
     setSubmitError('')
     try {
-      const sessionId = await verification.ensureFullSession()
-      const saved = await authClient.studentProfileComplete({
+      const mobile = tenDigits(phoneE164)
+      const sessionId = await profileSession(mobile)
+      const saved = await authV2Api.studentProfileComplete({
         session_id: sessionId,
-        mobile_number: mobileToSend(verification.phoneE164),
+        mobile_number: mobile,
         ...(isNiat
           ? {
               university_id: form.university_id,
@@ -271,9 +223,8 @@ function StudentProfileFields({ api: authClient = authApi, configPhoneRequired, 
           : {}),
       })
       // profile_completed is now true, so homePath() is the student dashboard.
-      // New service: the save answered with new tokens and the updated user.
-      const me =
-        authClient === authV2Api ? await continueAuthV2Session(saved) : await refresh()
+      // The save answered with new tokens and the updated user.
+      const me = await continueAuthV2Session(saved)
       trackEvent('Student Profile Completed', { productCategory: me?.product_category || '' })
       navigate(homePath(me), { replace: true })
     } catch (err) {
@@ -283,9 +234,7 @@ function StudentProfileFields({ api: authClient = authApi, configPhoneRequired, 
         navigate(homePath(me), { replace: true })
         return
       }
-      // The OTP turned out to be required after all (setting changed since load).
-      if (code === AUTH_ERROR.NOT_VERIFIED) setServerOtp(true)
-      if (DEAD_SESSION_CODES.includes(code)) verification.restartPhoneVerification()
+      if (DEAD_SESSION_CODES.includes(code)) sessionRef.current = { id: '', mobile: '' }
       if (code === AUTH_ERROR.UNKNOWN_UNIVERSITY || code === AUTH_ERROR.CAMPUS_NOT_NIAT) {
         setForm((current) => ({ ...current, university_id: '', batch_id: '' }))
         reloadCampuses({ force: true })
@@ -301,55 +250,29 @@ function StudentProfileFields({ api: authClient = authApi, configPhoneRequired, 
     }
   }
 
-  const disabledReason = !verification.phoneReady
+  const disabledReason = !phoneReady
     ? 'Enter your portal linked mobile number.'
-    : indiaOnly && fieldErrors.mobile_national
+    : fieldErrors.mobile_national
       ? 'Enter your 10-digit mobile number.'
-      : !verification.bothVerified
-      ? 'Verify your mobile number to continue.'
       : noBatches
         ? NO_BATCHES_MESSAGE
         : Object.keys(fieldErrors).length
           ? 'Fill every required field to continue.'
           : ''
 
-  const mobileField = (
-    <MobileField
-      id="portal-mobile"
-      label="Portal linked mobile number"
-      countryCode={form.country_code}
-      mobileNational={form.mobile_national}
-      onChange={update}
-      error={errors.mobile_national}
-      locked={verification.phoneState === VERIFY.VERIFIED}
-      countryFixed={indiaOnly}
-    />
-  )
-
   return (
     <form className="stack-md" onSubmit={handleSubmit} noValidate>
       {submitError && <Alert variant="danger">{submitError}</Alert>}
 
-      {phoneRequired ? (
-        <OtpRow
-          label="Mobile"
-          verifyLabel="Send OTP"
-          state={verification.phoneState}
-          code={verification.phoneCode}
-          error={verification.phoneError}
-          cooldown={verification.phoneCooldown}
-          canStart={verification.phoneReady}
-          onCodeChange={verification.setPhoneCode}
-          sentTo={verification.phoneE164}
-          onVerify={verification.sendPhoneOtp}
-          onConfirm={verification.confirmPhoneOtp}
-          onResend={verification.sendPhoneOtp}
-          extra={mobileField}
-        />
-      ) : (
-        mobileField
-      )}
-      <div id={RECAPTCHA_CONTAINER_ID} />
+      <MobileField
+        id="portal-mobile"
+        label="Portal linked mobile number"
+        countryCode={form.country_code}
+        mobileNational={form.mobile_national}
+        onChange={update}
+        error={errors.mobile_national}
+        countryFixed
+      />
 
       {isNiat && (
         <>

@@ -61,7 +61,7 @@ export const adminApi = {
   getEvaluator: (userId, options) => api.get(`/admin/evaluators/${userId}`, options),
 
   /**
-   * Super Admin only: delete an evaluator's profile and Firebase login. Their
+   * Super Admin only: delete an evaluator's profile and auth service login. Their
    * assigned submissions stay and become unassigned; they are taken off every
    * hackathon's evaluator list. 409 NOT_AN_EVALUATOR, 403 for anyone else.
    */
@@ -75,7 +75,7 @@ export const adminApi = {
   getUser: (userId, options) => api.get(`/admin/user/${userId}`, options),
 
   /**
-   * Super Admin only: delete a student's profile and Firebase login. Their
+   * Super Admin only: delete a student's profile and auth service login. Their
    * enrollments and team places go with them; their submissions stay.
    * 404 USER_NOT_FOUND, 409 NOT_A_STUDENT, 403 for a normal admin.
    */
@@ -132,17 +132,6 @@ export const adminApi = {
    */
   updateEvaluationRouting: (payload, options) =>
     api.put('/super-admin/settings/evaluation-routing', payload, options),
-
-  /**
-   * Super Admin: `{ use_auth_service }`. On, sign-up and login go to the new
-   * auth service (through /auth-v2); off, they work as before. The public
-   * /auth/registration-config repeats the value for the sign-up and login pages.
-   */
-  getAuthServiceSetting: (options) => api.get('/super-admin/settings/auth-service', options),
-
-  /** `{ use_auth_service: boolean }`. Same shape back as the GET. */
-  updateAuthServiceSetting: (payload, options) =>
-    api.put('/super-admin/settings/auth-service', payload, options),
 
   /**
    * Super Admin: send every product, university and batch to the auth service.

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { authApi } from '../../api/auth'
-import { weakPasswordMessage } from '../../api/authErrors'
+import { authV2Api } from '../../api/authV2'
+import { passwordFieldErrors } from '../../api/authErrors'
 import { PASSWORD_RULE_HINT, passwordStrength } from '../../utils/validators'
-import { clearCsrfToken } from '../../api/client'
+import { clearAuthV2Session, clearCsrfToken } from '../../api/client'
 import { useAuth } from '../../hooks/useAuth'
 import PageHeader from '../../components/layout/PageHeader'
 import Card, { CardBody } from '../../components/ui/Card'
@@ -18,6 +18,13 @@ const INITIAL_FORM = {
   confirm_new_password: '',
 }
 
+/** Form key → the passwordFieldErrors() field its server message sits in. */
+const FIELD_BY_KEY = {
+  current_password: 'current_password',
+  new_password: 'password',
+  confirm_new_password: 'confirm_password',
+}
+
 export default function ChangePasswordPage() {
   const navigate = useNavigate()
   const { setUser } = useAuth()
@@ -26,8 +33,9 @@ export default function ChangePasswordPage() {
   const [loading, setLoading] = useState(false)
   const [success, setSuccess] = useState('')
   const [submitError, setSubmitError] = useState('')
-  // The backend's reason for refusing the new password (400 WEAK_PASSWORD).
-  const [newPasswordError, setNewPasswordError] = useState('')
+  // The auth service's reasons for refusing a password (WEAK_PASSWORD, or a
+  // 422 VALIDATION_ERROR naming the field), by field.
+  const [serverErrors, setServerErrors] = useState({})
 
   useEffect(
     () => () => {
@@ -44,12 +52,13 @@ export default function ChangePasswordPage() {
   const confirmError =
     form.confirm_new_password && form.new_password !== form.confirm_new_password
       ? 'New password and confirm new password do not match'
-      : ''
+      : serverErrors.confirm_password || ''
 
   const update = (key) => (event) => {
     setForm((current) => ({ ...current, [key]: event.target.value }))
     setSubmitError('')
-    if (key === 'new_password') setNewPasswordError('')
+    const field = FIELD_BY_KEY[key]
+    setServerErrors((current) => (current[field] ? { ...current, [field]: '' } : current))
   }
 
   const handleSubmit = async (event) => {
@@ -59,16 +68,18 @@ export default function ChangePasswordPage() {
     setLoading(true)
     setSubmitError('')
     try {
-      const response = await authApi.changePassword(form)
+      const response = await authV2Api.changePassword(form)
       clearCsrfToken()
       setSuccess(response?.message || 'Password changed successfully. Redirecting to sign in…')
       redirectTimerRef.current = setTimeout(() => {
+        // The auth service signed every session out: drop this one here too.
+        clearAuthV2Session()
         setUser(null)
         navigate('/login', { replace: true, state: { passwordChanged: true } })
       }, 1500)
     } catch (error) {
-      const weak = weakPasswordMessage(error)
-      if (weak) setNewPasswordError(weak)
+      const fieldErrors = passwordFieldErrors(error)
+      if (fieldErrors) setServerErrors(fieldErrors)
       else setSubmitError(error.message || 'Unable to change your password. Please try again.')
       setLoading(false)
     }
@@ -102,6 +113,7 @@ export default function ChangePasswordPage() {
               required
               value={form.current_password}
               onChange={update('current_password')}
+              error={serverErrors.current_password}
               disabled={loading || !!success}
             />
 
@@ -112,7 +124,7 @@ export default function ChangePasswordPage() {
               required
               value={form.new_password}
               onChange={update('new_password')}
-              error={newPasswordError}
+              error={serverErrors.password}
               hint={PASSWORD_RULE_HINT}
               disabled={loading || !!success}
             />
