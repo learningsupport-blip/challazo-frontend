@@ -16,7 +16,6 @@ import { useRegistrationConfig } from '../../hooks/useRegistrationConfig'
 import { useRegistrationVerification } from '../../hooks/useRegistrationVerification'
 import { homePath } from '../../utils/access'
 import { ROLES, VERIFICATION_GROUPS } from '../../utils/constants'
-import { isE164, toE164 } from '../../utils/validators'
 import { trackEvent } from '../../lib/logrocket'
 
 /** Messages that read wrongly here: this person already has an account. */
@@ -97,8 +96,11 @@ function ProfileCompletionForm({ emailRequired }) {
     onFieldError: (field, message) => setErrors((prev) => ({ ...prev, [field]: message })),
   })
 
-  const phoneE164 = toE164(form.country_code, form.mobile_national)
-  const phoneReady = isE164(phoneE164)
+  // Indian numbers only, exactly 10 digits, as the auth service stores them.
+  // The backend takes them in E.164 (+91…).
+  const mobileDigits = form.mobile_national.replace(/\s/g, '')
+  const phoneReady = /^\d{10}$/.test(mobileDigits)
+  const phoneE164 = `+91${mobileDigits}`
   const employeeId = form.employee_id.trim()
   const canSubmit = phoneReady && verification.bothVerified && !!employeeId && !saving
 
@@ -116,7 +118,7 @@ function ProfileCompletionForm({ emailRequired }) {
       return
     }
     if (!phoneReady) {
-      setErrors((prev) => ({ ...prev, mobile_national: 'Enter a valid mobile number' }))
+      setErrors((prev) => ({ ...prev, mobile_national: 'Enter a 10-digit mobile number' }))
       return
     }
     if (!verification.bothVerified) {
@@ -153,7 +155,7 @@ function ProfileCompletionForm({ emailRequired }) {
   }
 
   const disabledReason = !phoneReady
-    ? 'Enter your mobile number to continue.'
+    ? 'Enter your 10-digit mobile number to continue.'
     : !verification.bothVerified
       ? 'Verify your email to continue.'
       : !employeeId
@@ -196,6 +198,7 @@ function ProfileCompletionForm({ emailRequired }) {
             mobileNational={form.mobile_national}
             onChange={update}
             error={errors.mobile_national}
+            countryFixed
           />
 
           {emailRequired ? (

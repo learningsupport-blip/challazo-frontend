@@ -113,6 +113,23 @@ describe('Staff first-login profile', () => {
     )
   })
 
+  it('takes an Indian mobile number of exactly 10 digits', async () => {
+    const user = renderPage()
+    // +91 is fixed: there is no country picker.
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Country code')).toHaveTextContent('+91')
+
+    await verifyEmail(user)
+    await user.type(mobileInput(), '98765')
+    await user.type(screen.getByLabelText(/^Employee ID/), 'emp42')
+
+    expect(saveButton()).toBeDisabled()
+    expect(screen.getByText('Enter your 10-digit mobile number to continue.')).toBeInTheDocument()
+
+    await user.type(mobileInput(), '43210')
+    expect(saveButton()).toBeEnabled()
+  })
+
   it('keeps Save off until the email is verified', async () => {
     const user = renderPage()
     await fillDetails(user)

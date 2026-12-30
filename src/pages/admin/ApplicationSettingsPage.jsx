@@ -56,10 +56,10 @@ const RESET_COUNT_META = {
     icon: 'users',
     hint: 'Students & evaluators',
   },
-  firebase_auth_non_admin: {
-    label: 'Firebase Auth',
+  auth_service_non_admin: {
+    label: 'Auth service accounts',
     icon: 'shield',
-    hint: 'Non-admin auth accounts',
+    hint: 'Non-admin logins',
   },
   gcs_evaluation_bucket: {
     label: 'Cloud storage objects',

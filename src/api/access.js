@@ -72,7 +72,7 @@ export const accessApi = {
     api.patch(`${PATH}/users/${encode(userId)}`, payload, options),
 
   /**
-   * Removes an Admin or custom-role account from Firestore and Firebase Auth,
+   * Removes an Admin or custom-role account from Firestore and the auth service,
    * so that email can no longer sign in. 404 for an unknown id; a Super Admin
    * is refused with 409 SUPER_ADMIN_DELETE_LOCKED.
    */
