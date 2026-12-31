@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import Input, { Select } from '../ui/Input'
 import Button from '../ui/Button'
 import Alert from '../ui/Alert'
+import { LoadingBlock } from '../ui/Spinner'
 import OtpRow from './OtpRow'
 import PasswordFields from './PasswordFields'
 import { authV2Api } from '../../api/authV2'
@@ -17,9 +18,11 @@ import { setCsrfToken } from '../../api/client'
 import { productsApi } from '../../api/products'
 import { useAsync } from '../../hooks/useAsync'
 import { useAuth } from '../../hooks/useAuth'
+import { useRegistrationConfig } from '../../hooks/useRegistrationConfig'
 import { VERIFY, useRegistrationVerification } from '../../hooks/useRegistrationVerification'
 import { queryKeys } from '../../lib/queryKeys'
 import { homePath } from '../../utils/access'
+import { VERIFICATION_GROUPS } from '../../utils/constants'
 import { validateStudentSignupForm } from '../../utils/validators'
 import { trackEvent } from '../../lib/logrocket'
 
@@ -59,16 +62,32 @@ function signupErrorField(err) {
 const signupErrorMessage = (err, fallback) =>
   SIGNUP_MESSAGES[authErrorCode(err)] || authErrorMessage(err, fallback)
 
+/** Codes meaning the sign-up session is gone: a new one is needed. */
+const DEAD_SESSION_CODES = [AUTH_ERROR.SESSION_EXPIRED, AUTH_ERROR.SESSION_NOT_FOUND]
+
 /**
- * Short (V2) student sign-up: name, email (always OTP-verified, whatever the
- * config's student email toggle says), the NxtWave question, the product
- * when the answer is Yes, and a password. The mobile number, campus, batch and
- * NIAT ID are asked on first login at /complete-profile, which the Layout
- * redirect sends the new account to (`profile_completed: false`).
+ * Waits for the auth service's registration config (the one its sign-up
+ * enforces), then renders the form: with the student email switch off, the
+ * email keeps its field but loses its Verify step.
+ */
+export default function StudentRegisterForm() {
+  const { ready, emailRequired } = useRegistrationConfig(VERIFICATION_GROUPS.STUDENT, {
+    authService: true,
+  })
+  if (!ready) return <LoadingBlock label="Loading registration…" />
+  return <StudentRegisterFormBody emailRequired={emailRequired} />
+}
+
+/**
+ * Short (V2) student sign-up: name, email (OTP-verified while the student
+ * email switch is on), the NxtWave question, the product when the answer is
+ * Yes, and a password. The mobile number, campus, batch and NIAT ID are asked
+ * on first login at /complete-profile, which the Layout redirect sends the new
+ * account to (`profile_completed: false`).
  *
  * Every call goes to the auth service, through /auth-v2.
  */
-export default function StudentRegisterForm() {
+function StudentRegisterFormBody({ emailRequired }) {
   const navigate = useNavigate()
   const { continueAuthV2Session } = useAuth()
   const [form, setForm] = useState(INITIAL)
@@ -97,14 +116,15 @@ export default function StudentRegisterForm() {
   // Email only: no mobile is asked at sign-up.
   const verification = useRegistrationVerification({
     api: authV2Api,
-    emailRequired: true,
+    emailRequired,
     email: form.email,
     onFieldError: (field, message) => setErrors((prev) => ({ ...prev, [field]: message })),
   })
 
   const emailVerified = verification.emailState === VERIFY.VERIFIED
   const fieldErrors = validateStudentSignupForm(form)
-  const canSubmit = emailVerified && Object.keys(fieldErrors).length === 0
+  // With the switch off there is no code to wait for.
+  const canSubmit = verification.bothVerified && Object.keys(fieldErrors).length === 0
 
   const touch = (key) => () => setTouched((prev) => (prev[key] ? prev : { ...prev, [key]: true }))
 
@@ -142,7 +162,7 @@ export default function StudentRegisterForm() {
     event.preventDefault()
     const validation = validateStudentSignupForm(form)
     setErrors(validation)
-    if (!emailVerified) {
+    if (emailRequired && !emailVerified) {
       setErrors((prev) => ({ ...prev, email: 'Verify your email first' }))
       return
     }
@@ -150,9 +170,14 @@ export default function StudentRegisterForm() {
     setLoading(true)
     setSubmitError('')
     try {
-      // The session the email OTP was verified on (the backend requires it).
+      // The backend always needs a sign-up session. With the switch on it is
+      // the one the email OTP was verified on; off, no Verify step opened one,
+      // so it is opened here with the email.
+      const sessionId = emailRequired
+        ? verification.getSessionId()
+        : await verification.ensureFullSession()
       const data = await authV2Api.registerComplete({
-        session_id: verification.getSessionId(),
+        session_id: sessionId,
         first_name: form.first_name.trim(),
         last_name: form.last_name.trim(),
         email: verification.email,
@@ -177,12 +202,24 @@ export default function StudentRegisterForm() {
         setForm((current) => ({ ...current, product_id: '' }))
         reloadProducts({ force: true })
       }
-      // The verified session is gone, or verified another address: verify again.
-      if (
+      if (!emailRequired) {
+        // Nothing to verify: the next press opens a new session by itself.
+        if (DEAD_SESSION_CODES.includes(code)) {
+          verification.forgetSession()
+          setSubmitError('Your session expired. Select Create account again.')
+          return
+        }
+        // The auth service still wants the code: the switch was turned on
+        // after this page loaded (or the service is not updated yet).
+        if (code === AUTH_ERROR.NOT_VERIFIED) {
+          setSubmitError('Email verification is needed now. Reload the page and verify your email.')
+          return
+        }
+      } else if (
+        // The verified session is gone, or verified another address: verify again.
         code === AUTH_ERROR.NOT_VERIFIED ||
         code === AUTH_ERROR.EMAIL_MISMATCH ||
-        code === AUTH_ERROR.SESSION_EXPIRED ||
-        code === AUTH_ERROR.SESSION_NOT_FOUND
+        DEAD_SESSION_CODES.includes(code)
       ) {
         verification.restartEmailVerification()
       }
@@ -242,21 +279,27 @@ export default function StudentRegisterForm() {
         />
       </div>
 
-      <OtpRow
-        label="Email"
-        state={verification.emailState}
-        code={verification.emailCode}
-        error={verification.emailError}
-        cooldown={verification.emailCooldown}
-        canStart={verification.emailReady}
-        onCodeChange={verification.setEmailCode}
-        sentTo={verification.email}
-        onVerify={verification.sendEmailOtp}
-        onConfirm={verification.confirmEmailOtp}
-        onResend={verification.sendEmailOtp}
-        confirmLabel="Confirm"
-        extra={emailField}
-      />
+      {/* With the switch on, the email must be verified before sign-up; off,
+          it is collected and saved as not verified. */}
+      {emailRequired ? (
+        <OtpRow
+          label="Email"
+          state={verification.emailState}
+          code={verification.emailCode}
+          error={verification.emailError}
+          cooldown={verification.emailCooldown}
+          canStart={verification.emailReady}
+          onCodeChange={verification.setEmailCode}
+          sentTo={verification.email}
+          onVerify={verification.sendEmailOtp}
+          onConfirm={verification.confirmEmailOtp}
+          onResend={verification.sendEmailOtp}
+          confirmLabel="Confirm"
+          extra={emailField}
+        />
+      ) : (
+        emailField
+      )}
 
       <fieldset
         className="field"

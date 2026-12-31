@@ -35,6 +35,13 @@ vi.mock('../../../api/authV2', () => ({
 const continueAuthV2Session = vi.fn()
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ continueAuthV2Session }) }))
 
+// The auth service's student email switch. On unless a test turns it off.
+const config = { ready: true, emailRequired: true }
+const useRegistrationConfig = vi.fn(() => config)
+vi.mock('../../../hooks/useRegistrationConfig', () => ({
+  useRegistrationConfig: (...args) => useRegistrationConfig(...args),
+}))
+
 const PRODUCTS = [
   { id: 'p-niat', name: 'NIAT', category: 'NIAT' },
   { id: 'p-ccbp', name: 'CCBP 4.0 Academy', category: 'NON_NIAT' },
@@ -95,6 +102,8 @@ async function fillDetails(user, { nxtwave = 'No', product } = {}) {
 beforeEach(() => {
   vi.clearAllMocks()
   clearQueryCache()
+  config.ready = true
+  config.emailRequired = true
   productsApi.list.mockResolvedValue(PRODUCTS)
   authV2Api.registerStart.mockResolvedValue({ session_id: 'sess-1' })
   authV2Api.sendEmailOtp.mockResolvedValue({ message: 'Verification code sent' })
@@ -350,6 +359,105 @@ describe('StudentRegisterForm: the rest of the form', () => {
     ).toBeInTheDocument()
     expect(screen.queryByText('Verified')).not.toBeInTheDocument()
     expect(createButton()).toBeDisabled()
+  })
+})
+
+describe('StudentRegisterForm: the student email switch', () => {
+  it('reads the student switch from the auth service', () => {
+    renderForm()
+    expect(useRegistrationConfig).toHaveBeenCalledWith('student', { authService: true })
+  })
+
+  it('shows a loading state until the switch is known', () => {
+    config.ready = false
+    renderForm()
+    expect(screen.getByRole('status', { name: 'Loading registration…' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Create account' })).not.toBeInTheDocument()
+  })
+
+  it('switch on: shows Verify, and Create account waits for the code', async () => {
+    const user = renderForm()
+    await fillDetails(user, { nxtwave: 'No' })
+    await user.type(emailInput(), 'asha@example.com')
+
+    expect(verifyButton()).toBeInTheDocument()
+    expect(createButton()).toBeDisabled()
+  })
+
+  it('switch off: keeps the email field but hides Verify and the code step', () => {
+    config.emailRequired = false
+    renderForm()
+
+    expect(emailInput()).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Verify' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Email code' })).not.toBeInTheDocument()
+  })
+
+  it('switch off: signs up without a code, opening the session with the email at submit', async () => {
+    config.emailRequired = false
+    const user = renderForm()
+    await user.type(emailInput(), 'Asha@Example.com')
+    await fillDetails(user, { nxtwave: 'No' })
+
+    // Nothing is sent until Create account.
+    expect(authV2Api.registerStart).not.toHaveBeenCalled()
+    expect(createButton()).toBeEnabled()
+    await user.click(createButton())
+
+    expect(await screen.findByText('Student home')).toBeInTheDocument()
+    expect(authV2Api.registerStart).toHaveBeenCalledWith({ email: 'asha@example.com' })
+    expect(authV2Api.sendEmailOtp).not.toHaveBeenCalled()
+    expect(authV2Api.verifyEmailOtp).not.toHaveBeenCalled()
+    expect(authV2Api.registerComplete.mock.calls[0][0]).toMatchObject({
+      session_id: 'sess-1',
+      email: 'asha@example.com',
+      is_nxtwave_student: false,
+    })
+  })
+
+  it('switch off: still needs a valid email', async () => {
+    config.emailRequired = false
+    const user = renderForm()
+    await fillDetails(user, { nxtwave: 'No' })
+    await user.type(emailInput(), 'asha@example')
+
+    expect(createButton()).toBeDisabled()
+  })
+
+  it('switch off: an expired session is opened again on the next try', async () => {
+    config.emailRequired = false
+    authV2Api.registerComplete.mockRejectedValueOnce(apiError('SESSION_EXPIRED'))
+    authV2Api.registerStart
+      .mockResolvedValueOnce({ session_id: 'sess-1' })
+      .mockResolvedValueOnce({ session_id: 'sess-2' })
+    const user = renderForm()
+    await user.type(emailInput(), 'asha@example.com')
+    await fillDetails(user, { nxtwave: 'No' })
+
+    await user.click(createButton())
+    expect(
+      await screen.findByText('Your session expired. Select Create account again.'),
+    ).toBeInTheDocument()
+
+    await user.click(createButton())
+    expect(await screen.findByText('Student home')).toBeInTheDocument()
+    expect(authV2Api.registerStart).toHaveBeenCalledTimes(2)
+    expect(authV2Api.registerComplete.mock.calls[1][0].session_id).toBe('sess-2')
+  })
+
+  it('switch off: says to reload when the auth service still wants the code', async () => {
+    config.emailRequired = false
+    authV2Api.registerComplete.mockRejectedValueOnce(apiError('NOT_VERIFIED'))
+    const user = renderForm()
+    await user.type(emailInput(), 'asha@example.com')
+    await fillDetails(user, { nxtwave: 'No' })
+    await user.click(createButton())
+
+    expect(
+      await screen.findByText(
+        'Email verification is needed now. Reload the page and verify your email.',
+      ),
+    ).toBeInTheDocument()
   })
 })
 
