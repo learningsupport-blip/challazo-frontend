@@ -198,6 +198,37 @@ describe('Auth context: staff', () => {
     expect(homePath(ctx.user)).toMatch(/submissions/)
   })
 
+  it('takes verification_due from the auth service for staff', async () => {
+    await renderProvider()
+    const backendUser = {
+      email: 'admin@nxtwave.co.in',
+      role: 'admin',
+      permissions: [PERMISSIONS.SUBMISSIONS],
+      profile_completed: true,
+      // An old backend value must not win.
+      verification_due: { email: false, mobile: false },
+    }
+
+    await staffLogin(
+      fromAuthService('admin', { verification_due: { email: true, mobile: false } }),
+      backendUser,
+    )
+
+    expect(ctx.user.verification_due).toEqual({ email: true, mobile: false })
+    // The rest still comes from the backend.
+    expect(ctx.user.permissions).toEqual([PERMISSIONS.SUBMISSIONS])
+  })
+
+  it('keeps verification_due on a student from the auth service', async () => {
+    setAuthV2Token('abc')
+    authV2Api.me.mockResolvedValue({ ...STUDENT, verification_due: { email: true, mobile: false } })
+
+    await renderProvider(STUDENT.email)
+
+    expect(ctx.user.verification_due).toEqual({ email: true, mobile: false })
+    expect(authApi.me).not.toHaveBeenCalled()
+  })
+
   it('sends unfinished staff to the profile page', async () => {
     await renderProvider()
     const backendUser = { email: 'new@nxtwave.co.in', role: 'admin', profile_completed: false }
