@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { authApi } from '../api/auth'
+import { authV2Api } from '../api/authV2'
 import {
   AUTH_ERROR,
   authErrorCode,
@@ -34,7 +34,7 @@ const RESEND_WINDOW = 60
  * - Password reset and the verification popup open it before this hook is
  *   mounted. Pass that id as `sessionId` and the hook verifies against it
  *   without ever calling register/start.
- * - The staff first-login profile passes `startSession`. /auth/profile/start
+ * - The staff first-login profile passes `startSession`. /auth-v2/profile/start
  *   binds the sign-in email and opens a new session every call, so a session
  *   is reused only while it still has the email on screen, and opening a new
  *   one drops the old session's check.
@@ -49,11 +49,11 @@ const RESEND_WINDOW = 60
  * @param {Function} [options.onFieldError]          (field, message) => void for field-level failures.
  * @param {Function} [options.isEmailValid]          Overrides the accepted email shape.
  * @param {string}   [options.invalidEmailMessage]   Shown when `isEmailValid` rejects the value.
- * @param {object}   [options.api]                   Where the session and code calls go: authApi (the
- *   backend's /auth, staff profile and verification) or authV2Api (the auth service).
+ * @param {object}   [options.api]                   Where the session and code calls go; the auth
+ *   service (authV2Api) unless a test passes another.
  */
 export function useRegistrationVerification({
-  api: authClient = authApi,
+  api: authClient = authV2Api,
   emailRequired = true,
   startSession,
   sessionId: externalSessionId = '',

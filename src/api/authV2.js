@@ -118,6 +118,22 @@ export const authV2Api = {
   /** Answers the updated profile plus new tokens (profile_completed true). */
   studentProfileComplete: (payload) =>
     api.post(`${V2}/student-profile/complete`, payload).then(adoptSession),
+
+  /**
+   * Staff first-login profile (admin and custom roles): `{ email,
+   * mobile_number }`, the sign-in email and 10 digits. Opens a new email code
+   * session each call and answers `{ session_id }`. 403 EMAIL_MISMATCH, 409
+   * PHONE_TAKEN.
+   */
+  profileStart: (payload) => api.post(`${V2}/profile/start`, payload),
+
+  /**
+   * `{ session_id, email, mobile_number, employee_id }`, the same email and
+   * mobile as at start. Answers the saved profile plus new tokens
+   * (profile_completed true). 403 NOT_VERIFIED or IDENTIFIER_MISMATCH, 409
+   * PHONE_TAKEN or EMPLOYEE_ID_TAKEN.
+   */
+  profileComplete: (payload) => api.post(`${V2}/profile/complete`, payload).then(adoptSession),
 }
 
 const SIGN_IN_UNAVAILABLE = "Sign-in isn't available right now. Try again in a few minutes."
