@@ -56,8 +56,9 @@ const HACKATHON = {
 
 function renderPage() {
   const user = userEvent.setup()
+  // Opened from the hackathon's round, as its Submit button does.
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[{ pathname: '/submit', state: { hackathonId: 'h1' } }]}>
       <NewEvaluationPage />
     </MemoryRouter>,
   )
