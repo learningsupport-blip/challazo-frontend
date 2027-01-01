@@ -194,11 +194,34 @@ describe('Staff first-login profile', () => {
     await fillDetails(user)
     await user.click(verifyButton())
 
-    const shown = await screen.findByText('That mobile number is already registered.', {
-      selector: '.field *',
-    })
+    const shown = await screen.findByText('That mobile number is already registered.')
     expect(shown.closest('.field')).toContainElement(mobileInput())
     expect(authV2Api.sendEmailOtp).not.toHaveBeenCalled()
+  })
+
+  it('shows a start failure only under the mobile field, with the code box closed', async () => {
+    authV2Api.profileStart.mockRejectedValue(
+      apiError('PHONE_TAKEN', 'An account with this mobile number already exists'),
+    )
+    const user = renderPage()
+    await fillDetails(user)
+    await user.click(verifyButton())
+
+    await screen.findByText('That mobile number is already registered.')
+    // Once only: not in the email code box as well.
+    expect(screen.getAllByText('That mobile number is already registered.')).toHaveLength(1)
+    // No code was sent, so the code box stays closed and Verify is back.
+    expect(screen.queryByText('Email code')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Email code, digit 1 of 6')).not.toBeInTheDocument()
+    expect(verifyButton()).toBeEnabled()
+
+    // A new number clears the error, and Verify works.
+    authV2Api.profileStart.mockResolvedValue({ session_id: 'p-2' })
+    await user.clear(mobileInput())
+    await user.type(mobileInput(), '9123456780')
+    expect(screen.queryByText('That mobile number is already registered.')).not.toBeInTheDocument()
+    await verifyEmail(user)
+    expect(authV2Api.sendEmailOtp).toHaveBeenCalledWith({ session_id: 'p-2', email: STAFF.email })
   })
 
   it('shows PHONE_TAKEN at save under the mobile field', async () => {

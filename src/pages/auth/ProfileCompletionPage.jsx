@@ -95,13 +95,8 @@ function ProfileCompletionForm({ emailRequired }) {
   const verification = useRegistrationVerification({
     emailRequired,
     startSession: async ({ email }) => {
-      const data = await authV2Api
-        .profileStart({ email, mobile_number: mobileDigits })
-        .catch((err) => {
-          const field = authErrorField(err)
-          if (field === 'mobile_national') setErrors((prev) => ({ ...prev, [field]: profileMessage(err) }))
-          throw err
-        })
+      // A PHONE_TAKEN here goes under the mobile field (onFieldError).
+      const data = await authV2Api.profileStart({ email, mobile_number: mobileDigits })
       sessionMobile.current = mobileDigits
       return data?.session_id
     },

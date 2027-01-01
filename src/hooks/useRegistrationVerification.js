@@ -3,6 +3,7 @@ import { authV2Api } from '../api/authV2'
 import {
   AUTH_ERROR,
   authErrorCode,
+  authErrorField,
   authErrorMessage,
   resendCooldownSeconds,
 } from '../api/authErrors'
@@ -21,6 +22,9 @@ export const VERIFY = {
 const { IDLE, SENDING, AWAITING, VERIFYING, VERIFIED, ERROR } = VERIFY
 
 const RESEND_WINDOW = 60
+
+/** Start failed over another field, already reported under it. */
+const OTHER_FIELD = Symbol('other field')
 
 /**
  * Email code verification, shared by sign-up, password reset, the staff
@@ -216,7 +220,19 @@ export function useRegistrationVerification({
     setEmailError('')
     setEmailState(SENDING)
     try {
-      const id = await ensureEmailSession()
+      const id = await ensureEmailSession().catch((err) => {
+        // Opening the session failed over another field (the staff profile's
+        // mobile, say): no code was sent, so the error goes under that field
+        // only and the row goes back to Verify.
+        const field = authErrorField(err)
+        if (!field || field === 'email') throw err
+        fieldErrorRef.current?.(field, authErrorMessage(err))
+        return OTHER_FIELD
+      })
+      if (id === OTHER_FIELD) {
+        setEmailState(IDLE)
+        return
+      }
       await authClient.sendEmailOtp({ session_id: id, email })
       setEmailState(AWAITING)
       setEmailCooldown(RESEND_WINDOW)
