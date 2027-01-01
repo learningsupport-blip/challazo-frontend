@@ -9,6 +9,11 @@ import { useAsync } from '../../hooks/useAsync'
 import { queryKeys } from '../../lib/queryKeys'
 import { invalidateQueries } from '../../lib/queryCache'
 import { formatFileSize } from '../../utils/format'
+import {
+  LINKEDIN_URL_ERROR,
+  LINKEDIN_URL_PLACEHOLDER,
+  isLinkedinPostUrl,
+} from '../../utils/linkedin'
 import Card, { CardBody, CardHeader } from '../../components/ui/Card'
 import Button from '../../components/ui/Button'
 import { buttonClass } from '../../components/ui/uiClasses'
@@ -99,6 +104,13 @@ function validateRequirement(requirement, answers) {
       } catch {
         errors[field.key] = 'Enter a complete URL beginning with http:// or https://.'
       }
+    }
+    if (
+      field.field_type === 'linkedin_url' &&
+      !fieldValueIsEmpty(value) &&
+      !isLinkedinPostUrl(value)
+    ) {
+      errors[field.key] = LINKEDIN_URL_ERROR
     }
   })
   return errors
@@ -240,15 +252,18 @@ function RequirementField({ field, value, error, disabled, onChange }) {
     )
   }
 
-  const type = ['url', 'number', 'date'].includes(field.field_type)
-    ? field.field_type
-    : 'text'
+  const linkedin = field.field_type === 'linkedin_url'
+  const type = linkedin
+    ? 'url'
+    : ['url', 'number', 'date'].includes(field.field_type)
+      ? field.field_type
+      : 'text'
   return (
     <Input
       {...common}
       type={type}
       maxLength={type === 'text' || type === 'url' ? 5000 : undefined}
-      placeholder={field.placeholder || undefined}
+      placeholder={field.placeholder || (linkedin ? LINKEDIN_URL_PLACEHOLDER : undefined)}
       value={value || ''}
       onChange={(event) => onChange(event.target.value)}
     />
