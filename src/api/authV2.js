@@ -62,6 +62,22 @@ export const authV2Api = {
   me: (options) => api.get(`${V2}/me`, options),
 
   /**
+   * Signed in, verification due (see `verification_due.email` on /auth-v2/me):
+   * opens an email code session for the account's own email. Answers with
+   * session_id and email. 409 ALREADY_VERIFIED or VERIFICATION_NOT_REQUIRED
+   * when there is nothing left to do.
+   */
+  verificationStart: () => api.post(`${V2}/verification/start`),
+
+  /**
+   * Finish once the email is verified: `{ session_id }`. Answers the auth
+   * service's user (with `verification_due` and `email_verified`). 403
+   * NOT_VERIFIED when the code was not confirmed yet.
+   */
+  verificationComplete: (sessionId) =>
+    api.post(`${V2}/verification/complete`, { session_id: sessionId }),
+
+  /**
    * `{ current_password, new_password, confirm_new_password }`. Answers
    * `{ message }`, signs out every session (refresh tokens revoked, cookie
    * cleared): sign in again after. A wrong current password is 401

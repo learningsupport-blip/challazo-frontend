@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { authApi } from '../../api/auth'
+import { authV2Api } from '../../api/authV2'
 import { AUTH_ERROR, authErrorCode, authErrorMessage } from '../../api/authErrors'
 import { useAuth } from '../../hooks/useAuth'
 import { useRegistrationVerification } from '../../hooks/useRegistrationVerification'
@@ -21,6 +21,8 @@ function VerificationSteps({ session, onSignOut }) {
   const triedRef = useRef(false)
 
   const verification = useRegistrationVerification({
+    // The code is sent and checked by the auth service, like the session.
+    api: authV2Api,
     // The session already carries the email: verify against it, never
     // re-bind. It is not editable here.
     sessionId: session.session_id,
@@ -32,7 +34,7 @@ function VerificationSteps({ session, onSignOut }) {
   const complete = async () => {
     setCompleting(true)
     setCompleteError('')
-    const profile = await authApi.verificationComplete(session.session_id).catch((err) => {
+    const account = await authV2Api.verificationComplete(session.session_id).catch((err) => {
       const code = authErrorCode(err)
       if (NOTHING_TO_DO.includes(code)) {
         refresh()
@@ -46,9 +48,20 @@ function VerificationSteps({ session, onSignOut }) {
       return null
     })
     setCompleting(false)
-    // The profile replaces the signed-in user; the gate closes once
+    if (!account) return
+    // The answer is the auth service's user. Take only the verification
+    // fields, so the rest of the signed-in user (a staff user's permissions,
+    // read from the backend) is kept. The gate closes once
     // verification_due.email is false.
-    if (profile) setUser((current) => (current ? { ...current, ...profile } : profile))
+    setUser((current) =>
+      current
+        ? {
+            ...current,
+            verification_due: account.verification_due,
+            email_verified: account.email_verified,
+          }
+        : current,
+    )
   }
 
   // Finish on its own as soon as the email is verified (once).
@@ -100,10 +113,11 @@ function VerificationSteps({ session, onSignOut }) {
 }
 
 /**
- * The blocking verification popup. Opens a session for the account's own
- * email (POST /auth/verification/start), asks for the email code, and
- * finishes with /auth/verification/complete. It cannot be dismissed — only
- * signing out leaves it.
+ * The blocking verification popup, all on the auth service. Opens a session
+ * for the account's own email (POST /auth-v2/verification/start), asks for the
+ * email code (/auth-v2/email/send-otp and verify-otp), and finishes with
+ * /auth-v2/verification/complete. It cannot be dismissed — only signing out
+ * leaves it.
  */
 export default function VerificationDialog() {
   const { refresh, logout } = useAuth()
@@ -122,7 +136,7 @@ export default function VerificationDialog() {
 
   useEffect(() => {
     let active = true
-    authApi
+    authV2Api
       .verificationStart()
       .then((payload) => {
         if (active) setSession(payload)

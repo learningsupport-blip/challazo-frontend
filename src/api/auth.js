@@ -1,12 +1,12 @@
 import { api } from './client'
 
 /**
- * The backend's own /auth routes that are left: the staff first-login profile,
- * the account verification popup, the registration settings and /auth/me.
- * Sign-up, sign-in and passwords go to the auth service (authV2Api).
+ * The backend's own /auth routes that are left: the staff first-login profile
+ * and /auth/me. Sign-up, sign-in, passwords, the email switches and the
+ * "Verify your account" popup go to the auth service (authV2Api).
  */
 export const authApi = {
-  /** Email code for the staff profile and the verification popup sessions. */
+  /** Email code for the staff profile session. */
   sendEmailOtp: (payload) => api.post('/auth/email/send-otp', payload),
   verifyEmailOtp: (payload) => api.post('/auth/email/verify-otp', payload),
 
@@ -23,24 +23,6 @@ export const authApi = {
    * EMPLOYEE_ID_TAKEN.
    */
   profileComplete: (payload) => api.post('/auth/profile/complete', payload),
-
-  /**
-   * Public: whether the email code is asked right now, per group — `student`,
-   * `evaluator` and `application_access`, each `{ email_verification_enabled }`.
-   * An email whose code is off is still collected, just not verified.
-   */
-  registrationConfig: (options) => api.get('/auth/registration-config', options),
-
-  /**
-   * Signed in, verification due (see `verification_due.email` on /auth/me):
-   * opens an email code session for the account's own email. Answers with
-   * session_id and email.
-   */
-  verificationStart: () => api.post('/auth/verification/start'),
-
-  /** Finish once the email is verified. Answers with the user profile. */
-  verificationComplete: (sessionId) =>
-    api.post('/auth/verification/complete', { session_id: sessionId }),
 
   /** Fetch the currently authenticated user's profile. */
   me: (options) => api.get('/auth/me', options),
