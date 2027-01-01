@@ -3,19 +3,12 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import StudentRegisterForm from '../StudentRegisterForm'
-import { authApi } from '../../../api/auth'
 import { authV2Api } from '../../../api/authV2'
 import { productsApi } from '../../../api/products'
 import { clearQueryCache } from '../../../lib/queryCache'
 
 // Every API module the form touches is mocked: no test reaches a backend.
-vi.mock('../../../api/auth', async (importActual) => {
-  const actual = await importActual()
-  return {
-    ...actual,
-    authApi: { sendEmailOtp: vi.fn(), verifyEmailOtp: vi.fn() },
-  }
-})
+vi.mock('../../../api/auth', () => ({ authApi: {} }))
 vi.mock('../../../api/products', async (importActual) => {
   const actual = await importActual()
   return { ...actual, productsApi: { list: vi.fn() } }
@@ -340,9 +333,6 @@ describe('StudentRegisterForm: the rest of the form', () => {
 
     await screen.findByText('Student home')
     expect(authV2Api.registerComplete).toHaveBeenCalledTimes(1)
-    expect(authApi.sendEmailOtp).not.toHaveBeenCalled()
-    expect(authApi.sendEmailOtp).not.toHaveBeenCalled()
-    expect(authApi.verifyEmailOtp).not.toHaveBeenCalled()
   })
 
   it('asks for the email to be verified again when the backend says NOT_VERIFIED', async () => {

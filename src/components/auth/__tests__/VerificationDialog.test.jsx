@@ -3,13 +3,10 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import VerificationDialog from '../VerificationDialog'
 import VerificationGate from '../VerificationGate'
-import { authApi } from '../../../api/auth'
 import { authV2Api } from '../../../api/authV2'
 
 // Every API module the popup touches is mocked: no test reaches a backend.
-vi.mock('../../../api/auth', () => ({
-  authApi: { sendEmailOtp: vi.fn(), verifyEmailOtp: vi.fn(), me: vi.fn() },
-}))
+vi.mock('../../../api/auth', () => ({ authApi: {} }))
 vi.mock('../../../api/authV2', () => ({
   authV2Api: {
     verificationStart: vi.fn(),
@@ -75,9 +72,6 @@ describe('Verify your account popup', () => {
     await waitFor(() => expect(authV2Api.verificationComplete).toHaveBeenCalledWith('v-1'))
     expect(authV2Api.sendEmailOtp).toHaveBeenCalledWith({ session_id: 'v-1', email: STAFF.email })
     expect(authV2Api.verifyEmailOtp).toHaveBeenCalledWith({ session_id: 'v-1', code: '123456' })
-    // Nothing goes to the backend's old routes.
-    expect(authApi.sendEmailOtp).not.toHaveBeenCalled()
-    expect(authApi.verifyEmailOtp).not.toHaveBeenCalled()
   })
 
   it('merges only verification_due and email_verified into the signed-in user', async () => {
