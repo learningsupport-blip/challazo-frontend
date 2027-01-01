@@ -15,7 +15,6 @@ vi.mock('../../../api/auth', async (importActual) => {
     authApi: {
       sendEmailOtp: vi.fn(),
       verifyEmailOtp: vi.fn(),
-      registrationConfig: vi.fn(),
     },
   }
 })
@@ -92,7 +91,6 @@ describe('EvaluatorRegisterForm: on the auth service', () => {
     await verifyEmail(user)
 
     expect(authV2Api.registrationConfig).toHaveBeenCalled()
-    expect(authApi.registrationConfig).not.toHaveBeenCalled()
     expect(authV2Api.registerStart).toHaveBeenCalledWith({
       role: 'evaluator',
       email: 'ravi@nxtwave.co.in',

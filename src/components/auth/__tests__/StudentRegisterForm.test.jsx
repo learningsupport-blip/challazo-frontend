@@ -365,7 +365,7 @@ describe('StudentRegisterForm: the rest of the form', () => {
 describe('StudentRegisterForm: the student email switch', () => {
   it('reads the student switch from the auth service', () => {
     renderForm()
-    expect(useRegistrationConfig).toHaveBeenCalledWith('student', { authService: true })
+    expect(useRegistrationConfig).toHaveBeenCalledWith('student')
   })
 
   it('shows a loading state until the switch is known', () => {
