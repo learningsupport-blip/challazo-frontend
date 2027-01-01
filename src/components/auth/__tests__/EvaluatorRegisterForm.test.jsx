@@ -3,21 +3,11 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import EvaluatorRegisterForm from '../EvaluatorRegisterForm'
-import { authApi } from '../../../api/auth'
 import { authV2Api } from '../../../api/authV2'
 import { clearQueryCache } from '../../../lib/queryCache'
 
 // Every API module the form touches is mocked: no test reaches a backend.
-vi.mock('../../../api/auth', async (importActual) => {
-  const actual = await importActual()
-  return {
-    ...actual,
-    authApi: {
-      sendEmailOtp: vi.fn(),
-      verifyEmailOtp: vi.fn(),
-    },
-  }
-})
+vi.mock('../../../api/auth', () => ({ authApi: {} }))
 vi.mock('../../../api/authV2', () => ({
   authV2Api: {
     registerStart: vi.fn(),
@@ -99,7 +89,6 @@ describe('EvaluatorRegisterForm: on the auth service', () => {
       session_id: 'sess-1',
       email: 'ravi@nxtwave.co.in',
     })
-    expect(authApi.sendEmailOtp).not.toHaveBeenCalled()
     // One Verify button only: the email's.
     expect(screen.queryAllByRole('button', { name: 'Verify' })).toHaveLength(0)
   })

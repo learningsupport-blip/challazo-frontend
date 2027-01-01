@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import AuthShell from '../../components/layout/AuthShell'
 import MobileField from '../../components/auth/MobileField'
@@ -8,8 +8,7 @@ import Alert from '../../components/ui/Alert'
 import Button from '../../components/ui/Button'
 import Input from '../../components/ui/Input'
 import { LoadingBlock } from '../../components/ui/Spinner'
-import { authApi } from '../../api/auth'
-import { refreshAuthV2Session } from '../../api/client'
+import { authV2Api } from '../../api/authV2'
 import { AUTH_ERROR, authErrorCode, authErrorField, authErrorMessage } from '../../api/authErrors'
 import { useAuth } from '../../hooks/useAuth'
 import { useRegistrationConfig } from '../../hooks/useRegistrationConfig'
@@ -44,9 +43,10 @@ const profileMessage = (err, fallback) =>
  * role screens — because the API answers everything else with
  * PROFILE_INCOMPLETE; Layout sends any other page here until it is done.
  *
- * Email code only: /auth/profile/start opens a session for the sign-in email,
- * then the email OTP, then /auth/profile/complete with the mobile number (a
- * plain field, not verified) and the employee ID.
+ * All on the auth service. Email code only: /auth-v2/profile/start opens a
+ * session for the sign-in email and the mobile number (a plain field, not
+ * verified), so the mobile comes before Verify. Then the email OTP, then
+ * /auth-v2/profile/complete with the same mobile and the employee ID.
  *
  * Whether the email code is asked comes from the Application Access group of
  * the registration config; Super Admin is never asked to verify. With it off,
@@ -60,8 +60,8 @@ export default function ProfileCompletionPage() {
 }
 
 /**
- * The staff flow. Staff from either system use the backend's /auth/profile/*
- * (never /auth-v2/profile/*): it updates the auth service itself.
+ * The staff flow, on the auth service's /auth-v2/profile/*. The backend copies
+ * the finished profile into its own user record.
  */
 function StaffProfileCompletion({ user }) {
   const config = useRegistrationConfig(VERIFICATION_GROUPS.APPLICATION_ACCESS)
@@ -85,27 +85,39 @@ function ProfileCompletionForm({ emailRequired }) {
   const [submitError, setSubmitError] = useState('')
   const [saving, setSaving] = useState(false)
 
+  // Indian numbers only, exactly 10 digits, as the auth service takes them.
+  const mobileDigits = form.mobile_national.replace(/\s/g, '')
+  const phoneReady = /^\d{10}$/.test(mobileDigits)
+  const employeeId = form.employee_id.trim()
+  // The mobile the open session was started with: complete must send the same.
+  const sessionMobile = useRef('')
+
   const verification = useRegistrationVerification({
     emailRequired,
     startSession: async ({ email }) => {
-      const data = await authApi.profileStart({ email })
+      // A PHONE_TAKEN here goes under the mobile field (onFieldError).
+      const data = await authV2Api.profileStart({ email, mobile_number: mobileDigits })
+      sessionMobile.current = mobileDigits
       return data?.session_id
     },
-    // Always the sign-in address: the backend refuses any other (EMAIL_MISMATCH).
+    // Always the sign-in address: the auth service refuses any other (EMAIL_MISMATCH).
     email: user?.email || '',
     onFieldError: (field, message) => setErrors((prev) => ({ ...prev, [field]: message })),
   })
 
-  // Indian numbers only, exactly 10 digits, as the auth service stores them.
-  // The backend takes them in E.164 (+91…).
-  const mobileDigits = form.mobile_national.replace(/\s/g, '')
-  const phoneReady = /^\d{10}$/.test(mobileDigits)
-  const phoneE164 = `+91${mobileDigits}`
-  const employeeId = form.employee_id.trim()
   const canSubmit = phoneReady && verification.bothVerified && !!employeeId && !saving
 
   const update = (key) => (event) => {
     const value = key === 'employee_id' ? event.target.value.toUpperCase() : event.target.value
+    // A new mobile needs a new session (the old one has the old number).
+    if (
+      key === 'mobile_national' &&
+      sessionMobile.current &&
+      value.replace(/\s/g, '') !== sessionMobile.current
+    ) {
+      sessionMobile.current = ''
+      verification.forgetSession()
+    }
     setForm((current) => ({ ...current, [key]: value }))
     setErrors((prev) => ({ ...prev, [key]: undefined }))
     setSubmitError('')
@@ -130,16 +142,13 @@ function ProfileCompletionForm({ emailRequired }) {
     setSubmitError('')
     try {
       const sessionId = await verification.ensureFullSession()
-      await authApi.profileComplete({
+      // Answers new tokens with profile_completed: true; the client keeps them.
+      await authV2Api.profileComplete({
         session_id: sessionId,
         email: verification.email,
-        mobile_number: phoneE164,
+        mobile_number: mobileDigits,
         employee_id: employeeId,
       })
-      // The token still says profile_completed: false (the auth service
-      // refuses most calls until it changes), so get a new one before reading
-      // the user again.
-      await refreshAuthV2Session()
       // profile_completed is now true and permissions are filled in, so
       // homePath() gives the real first screen (/admin, /super-admin, …).
       const me = await refresh()
@@ -208,7 +217,7 @@ function ProfileCompletionForm({ emailRequired }) {
               code={verification.emailCode}
               error={verification.emailError}
               cooldown={verification.emailCooldown}
-              canStart={verification.emailReady}
+              canStart={verification.emailReady && phoneReady}
               onCodeChange={verification.setEmailCode}
               sentTo={verification.email}
               onVerify={verification.sendEmailOtp}

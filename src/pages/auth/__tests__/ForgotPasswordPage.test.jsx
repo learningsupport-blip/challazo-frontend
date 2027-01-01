@@ -3,17 +3,10 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import ForgotPasswordPage from '../ForgotPasswordPage'
-import { authApi } from '../../../api/auth'
 import { authV2Api } from '../../../api/authV2'
 
 // Every API module the page touches is mocked: no test reaches a backend.
-vi.mock('../../../api/auth', async (importActual) => {
-  const actual = await importActual()
-  return {
-    ...actual,
-    authApi: { sendEmailOtp: vi.fn(), verifyEmailOtp: vi.fn() },
-  }
-})
+vi.mock('../../../api/auth', () => ({ authApi: {} }))
 vi.mock('../../../api/authV2', () => ({
   authV2Api: {
     forgotPasswordStart: vi.fn(),
@@ -134,8 +127,6 @@ describe('Forgot password', () => {
       new_password: 'secret123',
       confirm_password: 'secret123',
     })
-    expect(authApi.sendEmailOtp).not.toHaveBeenCalled()
-    expect(authApi.verifyEmailOtp).not.toHaveBeenCalled()
   })
 
   it('uses send-otp only for Resend, once the minute is up', async () => {
