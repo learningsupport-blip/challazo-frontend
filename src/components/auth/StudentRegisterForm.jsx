@@ -71,9 +71,7 @@ const DEAD_SESSION_CODES = [AUTH_ERROR.SESSION_EXPIRED, AUTH_ERROR.SESSION_NOT_F
  * email keeps its field but loses its Verify step.
  */
 export default function StudentRegisterForm() {
-  const { ready, emailRequired } = useRegistrationConfig(VERIFICATION_GROUPS.STUDENT, {
-    authService: true,
-  })
+  const { ready, emailRequired } = useRegistrationConfig(VERIFICATION_GROUPS.STUDENT)
   if (!ready) return <LoadingBlock label="Loading registration…" />
   return <StudentRegisterFormBody emailRequired={emailRequired} />
 }

@@ -1,4 +1,3 @@
-import { authApi } from '../api/auth'
 import { authV2Api } from '../api/authV2'
 import { queryKeys } from '../lib/queryKeys'
 import { useAsync } from './useAsync'
@@ -8,23 +7,18 @@ import { useAsync } from './useAsync'
  * `application_access`, see VERIFICATION_GROUPS) needs the email code. Fetched
  * once and kept for the visit.
  *
- * By default from the backend's public GET /auth/registration-config, which
- * the staff profile follows. `authService: true` reads the auth service's own
- * copy instead (/auth-v2/registration-config): the one its sign-up enforces.
+ * Always from the auth service (/auth-v2/registration-config): its switches
+ * are the ones sign-up, the staff profile and the verification popup follow.
  *
  * A switch that is off only hides the Verify step: the email is still
  * collected, and stored as not verified. A response without the group (an
  * older API) falls back to the top-level flag. If the config cannot be
  * loaded, the code stays on: the API enforces the real setting either way.
  */
-export function useRegistrationConfig(group, { authService = false } = {}) {
+export function useRegistrationConfig(group) {
   const { data, loading, error } = useAsync(
-    (options) =>
-      authService ? authV2Api.registrationConfig(options) : authApi.registrationConfig(options),
-    {
-      key: authService ? queryKeys.authServiceRegistrationConfig : queryKeys.registrationConfig,
-      staleTime: Infinity,
-    },
+    (options) => authV2Api.registrationConfig(options),
+    { key: queryKeys.registrationConfig, staleTime: Infinity },
   )
   const config = data?.[group] || data
   return {

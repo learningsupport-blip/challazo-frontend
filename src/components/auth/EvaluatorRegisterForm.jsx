@@ -62,9 +62,7 @@ const signupMessage = (err, fallback) =>
  * email keeps its field but loses its Verify step.
  */
 export default function EvaluatorRegisterForm({ onSuccess }) {
-  const { ready, emailRequired } = useRegistrationConfig(VERIFICATION_GROUPS.EVALUATOR, {
-    authService: true,
-  })
+  const { ready, emailRequired } = useRegistrationConfig(VERIFICATION_GROUPS.EVALUATOR)
   if (!ready) return <LoadingBlock label="Loading registration…" />
   return <EvaluatorRegisterFormBody onSuccess={onSuccess} emailRequired={emailRequired} />
 }

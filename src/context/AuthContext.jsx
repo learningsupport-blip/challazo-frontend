@@ -30,10 +30,15 @@ export const AuthContext = createContext(null)
  * custom role, evaluator) is read from the backend's /auth/me with the same
  * token: Firestore owns their role, permissions, approval and profile, and the
  * auth service's copy can lag behind.
+ *
+ * `verification_due` (the "Verify your account" popup) always comes from the
+ * auth service's answer, for every role: the backend no longer sends it.
  */
 async function fetchMe() {
   const me = await authV2Api.me()
-  return me?.role && me.role !== ROLES.STUDENT ? authApi.me() : me
+  if (!me?.role || me.role === ROLES.STUDENT) return me
+  const staff = await authApi.me()
+  return { ...staff, verification_due: me.verification_due }
 }
 
 /** Token and transport fields a sign-up or profile-save response carries next to the user. */
