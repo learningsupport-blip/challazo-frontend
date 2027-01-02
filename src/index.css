@@ -5870,8 +5870,11 @@ html[data-theme='dark'] .topbar__theme { color: var(--color-volt); }
 }
 
 /* ------------------------------- Resources ------------------------------- */
-.resource-card--hidden {
-  opacity: .62;
+/* Hidden from students: fade the content, not the buttons. */
+.resource-card--hidden h3,
+.resource-card--hidden .requirement-list-card__description,
+.resource-card--hidden .resource-card__link {
+  opacity: .55;
 }
 
 .resource-card__tags {
@@ -5984,6 +5987,7 @@ html[data-theme='dark'] .topbar__theme { color: var(--color-volt); }
   }
 
   .resource-progress__bar {
+    flex: none;
     max-width: none;
   }
 }
