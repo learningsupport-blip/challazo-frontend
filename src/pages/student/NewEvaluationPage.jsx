@@ -11,7 +11,7 @@ import { invalidateQueries } from '../../lib/queryCache'
 import { formatFileSize } from '../../utils/format'
 import {
   LINKEDIN_URL_ERROR,
-  LINKEDIN_URL_PLACEHOLDER,
+  LINKEDIN_URL_HINT,
   isLinkedinPostUrl,
 } from '../../utils/linkedin'
 import Card, { CardBody, CardHeader } from '../../components/ui/Card'
@@ -211,7 +211,7 @@ function RequirementField({ field, value, error, disabled, onChange }) {
     required: field.is_required,
     disabled,
     error,
-    hint: field.description || undefined,
+    hint: field.description || (linkedin ? LINKEDIN_URL_HINT : undefined),
   }
 
   if (field.field_type === 'textarea') {
@@ -268,7 +268,7 @@ function RequirementField({ field, value, error, disabled, onChange }) {
       {...common}
       type={type}
       maxLength={type === 'text' || type === 'url' ? 5000 : undefined}
-      placeholder={field.placeholder || (linkedin ? LINKEDIN_URL_PLACEHOLDER : undefined)}
+      placeholder={field.placeholder || undefined}
       value={value || ''}
       onChange={(event) => onChange(event.target.value)}
     />

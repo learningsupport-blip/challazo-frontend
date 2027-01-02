@@ -28,6 +28,7 @@ vi.mock('../../../components/hackathons/ParticipationPanel', () => ({
 }))
 
 const LINKEDIN_ERROR = 'Enter a LinkedIn post link, like https://www.linkedin.com/posts/...'
+const LINKEDIN_HINT = 'On your LinkedIn post, click ⋯ → Copy link to post, and paste it here.'
 const POST_LINK = 'https://www.linkedin.com/feed/update/urn:li:activity:7212345678901234567'
 
 const LINKEDIN_FIELD = {
@@ -76,6 +77,29 @@ beforeEach(() => {
 })
 
 describe('New submission: LinkedIn URL field', () => {
+  it('shows a URL input with the copy-link help and no placeholder', async () => {
+    renderPage()
+
+    const input = await linkInput()
+    expect(input).toHaveAttribute('type', 'url')
+    expect(input).not.toHaveAttribute('placeholder')
+    expect(screen.getByText(LINKEDIN_HINT).closest('.field')).toContainElement(input)
+  })
+
+  it('shows the admin’s own description and placeholder instead', async () => {
+    hackathonsApi.list.mockResolvedValue([
+      hackathonWith([
+        { ...LINKEDIN_FIELD, description: 'Paste your launch post.', placeholder: 'Your post' },
+      ]),
+    ])
+    renderPage()
+
+    const input = await linkInput()
+    expect(input).toHaveAttribute('placeholder', 'Your post')
+    expect(screen.getByText('Paste your launch post.')).toBeInTheDocument()
+    expect(screen.queryByText(LINKEDIN_HINT)).not.toBeInTheDocument()
+  })
+
   it.each([
     ['a profile link', 'https://www.linkedin.com/in/ravi-kumar'],
     ['a short link', 'https://lnkd.in/abc123'],

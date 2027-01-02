@@ -2,7 +2,9 @@
 export const LINKEDIN_URL_ERROR =
   'Enter a LinkedIn post link, like https://www.linkedin.com/posts/...'
 
-export const LINKEDIN_URL_PLACEHOLDER = 'https://www.linkedin.com/posts/...'
+/** Under a "LinkedIn URL" field when the admin wrote no description. */
+export const LINKEDIN_URL_HINT =
+  'On your LinkedIn post, click ⋯ → Copy link to post, and paste it here.'
 
 /*
  * A copy of the backend's is_linkedin_post_url (app/utils/linkedin.py), so the
