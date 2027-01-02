@@ -5868,3 +5868,128 @@ html[data-theme='dark'] .topbar__theme { color: var(--color-volt); }
   font-size: 0.78rem;
   overflow-wrap: anywhere;
 }
+
+/* ------------------------------- Resources ------------------------------- */
+/* Hidden from students: fade the content, not the buttons. */
+.resource-card--hidden h3,
+.resource-card--hidden .requirement-list-card__description {
+  opacity: .55;
+}
+
+.resource-card__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.resource-card__link {
+  margin-top: 10px;
+}
+
+.resource-upload {
+  display: grid;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: .84rem;
+}
+
+.resource-upload .resource-progress__bar {
+  max-width: none;
+}
+
+.resource-progress {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.resource-progress strong {
+  flex-shrink: 0;
+  color: var(--heading);
+  font-size: .95rem;
+}
+
+.resource-progress__bar {
+  flex: 1;
+  max-width: 320px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+}
+
+.resource-progress__bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--success-600);
+  transition: width .2s ease;
+}
+
+.resource-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 18px;
+}
+
+.resource-grid .resource-card h3 {
+  overflow-wrap: anywhere;
+}
+
+.resource-card__description {
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-size: .88rem;
+  overflow-wrap: anywhere;
+}
+
+.resource-card__broken {
+  margin-top: 8px;
+  color: var(--danger-600);
+  font-size: .84rem;
+}
+
+.resource-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.resource-player {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: #000;
+}
+
+.resource-player video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
+@media (max-width: 560px) {
+  .resource-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .resource-progress {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .resource-progress__bar {
+    flex: none;
+    max-width: none;
+  }
+}

@@ -11,6 +11,7 @@ const NAV_BY_ROLE = {
     { to: '/student', label: 'Dashboard', icon: 'chart', end: true },
     { to: '/student/submission', label: 'Submission', icon: 'upload' },
     { to: '/student/evaluations', label: 'Evaluations', icon: 'clipboard' },
+    { to: '/student/resources', label: 'Resources', icon: 'play' },
     { to: '/hackathons', label: 'Hackathons', icon: 'trophy' },
   ],
   [ROLES.EVALUATOR]: [
@@ -34,6 +35,8 @@ const ADMIN_NAV = [
     icon: 'clipboard',
     permission: PERMISSIONS.REQUIREMENTS,
   },
+  // Super Admin only: no custom role can be given resources.
+  { to: '/admin/resources', label: 'Resources', icon: 'play', permission: PERMISSIONS.RESOURCES },
   {
     to: '/admin/ai-prompts',
     label: 'Video Analysis',
