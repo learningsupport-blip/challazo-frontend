@@ -9,6 +9,7 @@ const FIELD_TYPES = [
   ['text', 'Short text'],
   ['textarea', 'Long text'],
   ['url', 'URL'],
+  ['linkedin_url', 'LinkedIn URL'],
   ['number', 'Number'],
   ['date', 'Date'],
   ['file', 'File'],

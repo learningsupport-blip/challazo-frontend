@@ -12,6 +12,7 @@ import {
   previewScorecard,
   submissionLinkForGroup,
 } from '../../utils/scorecard'
+import { linkedinPostAnswers } from '../../utils/linkedin'
 import { formatDateTime } from '../../utils/format'
 import { BTN_GHOST, EYEBROW, WRAP_APP } from '../../components/drop/theme'
 import Alert from '../../components/ui/Alert'
@@ -161,6 +162,7 @@ export default function AdminSubmissionDetailPage() {
     }
   }
   const mvpLink = submissionLinkForGroup(submission, 'mvp')
+  const linkedinLinks = linkedinPostAnswers(submission?.field_answers)
   const publishedAt =
     publishedAtOverride === undefined ? submission?.published_at : publishedAtOverride
 
@@ -461,6 +463,16 @@ export default function AdminSubmissionDetailPage() {
                   </p>
                 </div>
               </div>
+              {linkedinLinks.map(([key, link]) => (
+                <div className="admin-response-block" key={key}>
+                  <span>LinkedIn post</span>
+                  <p>
+                    <a href={link} target="_blank" rel="noreferrer">
+                      {link}
+                    </a>
+                  </p>
+                </div>
+              ))}
               {videoUrl && (
                 <div className="evaluation-demo-block">
                   <div>
