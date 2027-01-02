@@ -33,6 +33,7 @@ const StudentDashboard = lazy(() => import('./pages/student/StudentDashboard'))
 const NewEvaluationPage = lazy(() => import('./pages/student/NewEvaluationPage'))
 const SubmissionVideoPage = lazy(() => import('./pages/student/SubmissionVideoPage'))
 const EvaluationsPage = lazy(() => import('./pages/student/EvaluationsPage'))
+const StudentResourcesPage = lazy(() => import('./pages/student/ResourcesPage'))
 const EvaluationDetailPage = lazy(() => import('./pages/evaluation/EvaluationDetailPage'))
 
 const EvaluatorDashboard = lazy(() => import('./pages/evaluator/EvaluatorDashboard'))
@@ -44,6 +45,7 @@ const EvaluatorSubmissionDetailPage = lazy(
 )
 
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'))
+const ResourcesPage = lazy(() => import('./pages/admin/ResourcesPage'))
 const UsersPage = lazy(() => import('./pages/admin/UsersPage'))
 const EvaluatorsPage = lazy(() => import('./pages/admin/EvaluatorsPage'))
 const HackathonsPage = lazy(() => import('./pages/admin/HackathonsPage'))
@@ -154,6 +156,9 @@ function adminShellRoutes(base) {
           element={<MetricScoringPage />}
         />
       </Route>
+      <Route element={<AdminRoute permission={PERMISSIONS.RESOURCES} />}>
+        <Route path={`${base}/resources`} element={<ResourcesPage />} />
+      </Route>
       <Route element={<AdminRoute permission={PERMISSIONS.STUDENT_MANAGEMENT} />}>
         <Route path={`${base}/users`} element={<UsersPage />} />
       </Route>
@@ -235,6 +240,7 @@ export default function App() {
                 />
                 <Route path="/student/submissions/:sessionId" element={<SubmissionVideoPage />} />
                 <Route path="/student/evaluations" element={<EvaluationsPage />} />
+                <Route path="/student/resources" element={<StudentResourcesPage />} />
                 <Route path="/student/evaluations/:sessionId" element={<EvaluationDetailPage />} />
               </Route>
 
