@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import StudentResourcesPage from '../ResourcesPage'
 import { resourcesApi } from '../../../api/resources'
+import { ApiError } from '../../../api/client'
 
 // Every call the page makes is mocked: no test reaches a backend.
 vi.mock('../../../api/resources', () => ({
@@ -17,8 +18,10 @@ const YOUTUBE = {
   video_provider: 'youtube',
   video_id: 'dQw4w9WgXcQ',
   topic: 'hackathon_fundamentals',
-  order: 0,
+  order: 1,
   status: 'not_started',
+  opened_at: null,
+  completed_at: null,
 }
 
 const DRIVE = {
@@ -29,8 +32,10 @@ const DRIVE = {
   video_provider: 'drive',
   video_id: '1AbCdEfGhIjKlMn',
   topic: 'pitching_storytelling',
-  order: 1,
+  order: 2,
   status: 'completed',
+  opened_at: '2027-01-02T10:00:00+05:30',
+  completed_at: '2027-01-02T10:05:00+05:30',
 }
 
 const cardOf = (title) => screen.getByRole('heading', { name: title, level: 3 }).closest('[data-card]')
@@ -38,7 +43,13 @@ const cardOf = (title) => screen.getByRole('heading', { name: title, level: 3 })
 beforeEach(() => {
   vi.clearAllMocks()
   resourcesApi.list.mockResolvedValue([DRIVE, YOUTUBE])
-  resourcesApi.setProgress.mockImplementation(async (id, status) => ({ resource_id: id, status }))
+  // POST /resources/{id}/progress answers { resource_id, status, opened_at, completed_at }.
+  resourcesApi.setProgress.mockImplementation(async (id, status) => ({
+    resource_id: id,
+    status,
+    opened_at: '2027-01-02T12:00:00+05:30',
+    completed_at: status === 'completed' ? '2027-01-02T12:00:00+05:30' : null,
+  }))
 })
 
 describe('Student Resources page', () => {
@@ -118,6 +129,22 @@ describe('Student Resources page', () => {
 
     expect(await screen.findByText('Network down')).toBeInTheDocument()
     expect(screen.getByText('1 of 2 done')).toBeInTheDocument()
+  })
+
+  it('reloads the list when a video was hidden or deleted meanwhile', async () => {
+    resourcesApi.setProgress.mockRejectedValue(
+      new ApiError('Resource not found', { status: 404, data: { detail: 'Resource not found' } }),
+    )
+    // First load, then the reload without the removed video.
+    resourcesApi.list.mockResolvedValueOnce([DRIVE, YOUTUBE]).mockResolvedValue([DRIVE])
+    const user = userEvent.setup()
+    render(<StudentResourcesPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Mark What is a hackathon as done' }))
+
+    expect(await screen.findByText('This video is no longer available.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('What is a hackathon')).not.toBeInTheDocument())
+    expect(screen.getByText('1 of 1 done')).toBeInTheDocument()
   })
 
   it('turns Watch off for a video link that cannot play', async () => {

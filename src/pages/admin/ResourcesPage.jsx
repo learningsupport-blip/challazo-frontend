@@ -78,22 +78,33 @@ export default function ResourcesPage() {
     }
   }
 
-  /** Swap a resource with its neighbour and save the whole new order. */
+  /**
+   * Swap a resource with its neighbour and save the whole new order. The
+   * backend needs every resource id exactly once, and answers with the list
+   * in its saved order.
+   */
   const move = async (index, step) => {
     const target = index + step
     if (target < 0 || target >= ordered.length) return
     const next = [...ordered]
     ;[next[index], next[target]] = [next[target], next[index]]
-    const renumbered = next.map((item, position) => ({ ...item, order: position }))
+    const renumbered = next.map((item, position) => ({ ...item, order: position + 1 }))
     const previous = data
     setActionError('')
     setBusyId(ordered[index].id)
     setData(renumbered)
     try {
-      await resourcesApi.reorder(renumbered.map((item) => item.id))
+      const saved = await resourcesApi.reorder(renumbered.map((item) => item.id))
+      if (Array.isArray(saved)) setData(saved)
     } catch (moveError) {
       setData(previous)
-      setActionError(moveError.message || 'Unable to save the new order.')
+      if (moveError.status === 400) {
+        // Someone else added or deleted a resource since this list loaded.
+        setActionError('The list changed since you opened it. It has been reloaded, so try again.')
+        reload()
+      } else {
+        setActionError(moveError.message || 'Unable to save the new order.')
+      }
     } finally {
       setBusyId(null)
     }

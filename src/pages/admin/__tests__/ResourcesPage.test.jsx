@@ -44,14 +44,33 @@ function resource(id, order, extra = {}) {
 const cardTitles = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
 const cardOf = (title) => screen.getByRole('heading', { name: title, level: 3 }).closest('[data-card]')
 
+// The backend numbers order from 1, and sends the list in any order here.
+const LIST = [resource('C', 3), resource('A', 1), resource('B', 2)]
+
+// GET /admin/resources/progress: one row for every resource, hidden ones too.
+const progressRow = (id, opened, completed) => ({
+  resource_id: id,
+  title: `Video ${id}`,
+  topic: 'hackathon_fundamentals',
+  is_hidden: false,
+  opened_count: opened,
+  completed_count: completed,
+})
+
+// PUT /admin/resources/order answers with every resource, renumbered from 1.
+const savedOrder = async (ids) =>
+  ids.map((id, index) => ({ ...LIST.find((item) => item.id === id), order: index + 1 }))
+
 beforeEach(() => {
   vi.clearAllMocks()
-  resourcesApi.adminList.mockResolvedValue([resource('B', 1), resource('A', 0)])
+  resourcesApi.adminList.mockResolvedValue(LIST)
   resourcesApi.topics.mockResolvedValue(TOPICS)
   resourcesApi.progress.mockResolvedValue([
-    { resource_id: 'A', title: 'Video A', topic: 'hackathon_fundamentals', opened_count: 5, completed_count: 2 },
+    progressRow('A', 5, 2),
+    progressRow('B', 0, 0),
+    progressRow('C', 1, 0),
   ])
-  resourcesApi.reorder.mockResolvedValue({})
+  resourcesApi.reorder.mockImplementation(savedOrder)
 })
 
 describe('Super Admin Resources page', () => {
@@ -59,9 +78,10 @@ describe('Super Admin Resources page', () => {
     render(<ResourcesPage />)
 
     await screen.findByText('Video A')
-    expect(cardTitles()).toEqual(['Video A', 'Video B'])
+    expect(cardTitles()).toEqual(['Video A', 'Video B', 'Video C'])
     expect(cardOf('Video A')).toHaveTextContent('Opened 5 · Done 2')
     expect(cardOf('Video B')).toHaveTextContent('Opened 0 · Done 0')
+    expect(cardOf('Video C')).toHaveTextContent('Opened 1 · Done 0')
     expect(within(cardOf('Video A')).getByText('Hackathon Fundamentals')).toBeInTheDocument()
   })
 
@@ -95,6 +115,18 @@ describe('Super Admin Resources page', () => {
 
     expect(within(dialog).getByText('Enter a YouTube or Google Drive video link.')).toBeInTheDocument()
     expect(resourcesApi.create).not.toHaveBeenCalled()
+  })
+
+  it('keeps fields within the backend limits', async () => {
+    resourcesApi.adminList.mockResolvedValue([])
+    const user = userEvent.setup()
+    render(<ResourcesPage />)
+
+    await user.click((await screen.findAllByRole('button', { name: 'Add resource' }))[0])
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByLabelText(/Title/)).toHaveAttribute('maxLength', '150')
+    expect(within(dialog).getByLabelText(/Description/)).toHaveAttribute('maxLength', '1000')
+    expect(within(dialog).getByLabelText(/Video link/)).toHaveAttribute('maxLength', '500')
   })
 
   it('adds a resource with a topic from the fixed list', async () => {
@@ -186,10 +218,27 @@ describe('Super Admin Resources page', () => {
 
     await screen.findByText('Video A')
     expect(screen.getByRole('button', { name: 'Move Video A up' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Move Video C down' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Move Video A down' }))
 
-    expect(resourcesApi.reorder).toHaveBeenCalledWith(['B', 'A'])
-    expect(cardTitles()).toEqual(['Video B', 'Video A'])
+    // Every resource exactly once, in the new order.
+    expect(resourcesApi.reorder).toHaveBeenLastCalledWith(['B', 'A', 'C'])
+    await waitFor(() => expect(cardTitles()).toEqual(['Video B', 'Video A', 'Video C']))
+
+    await user.click(screen.getByRole('button', { name: 'Move Video A down' }))
+    expect(resourcesApi.reorder).toHaveBeenLastCalledWith(['B', 'C', 'A'])
+    await waitFor(() => expect(cardTitles()).toEqual(['Video B', 'Video C', 'Video A']))
+  })
+
+  it('shows the order the backend saved', async () => {
+    resourcesApi.reorder.mockImplementation(() => savedOrder(['C', 'B', 'A']))
+    const user = userEvent.setup()
+    render(<ResourcesPage />)
+
+    await screen.findByText('Video A')
+    await user.click(screen.getByRole('button', { name: 'Move Video A down' }))
+
+    await waitFor(() => expect(cardTitles()).toEqual(['Video C', 'Video B', 'Video A']))
   })
 
   it('puts the order back when saving it fails', async () => {
@@ -201,7 +250,28 @@ describe('Super Admin Resources page', () => {
     await user.click(screen.getByRole('button', { name: 'Move Video A down' }))
 
     expect(await screen.findByText('Could not save')).toBeInTheDocument()
-    expect(cardTitles()).toEqual(['Video A', 'Video B'])
+    expect(cardTitles()).toEqual(['Video A', 'Video B', 'Video C'])
+  })
+
+  it('reloads the list when the backend says it changed', async () => {
+    resourcesApi.reorder.mockRejectedValue(
+      new ApiError('Send every resource id exactly once.', {
+        status: 400,
+        data: { detail: 'Send every resource id exactly once.' },
+      }),
+    )
+    const user = userEvent.setup()
+    render(<ResourcesPage />)
+
+    await screen.findByText('Video A')
+    resourcesApi.adminList.mockResolvedValue([...LIST, resource('D', 4)])
+    await user.click(screen.getByRole('button', { name: 'Move Video A down' }))
+
+    expect(
+      await screen.findByText('The list changed since you opened it. It has been reloaded, so try again.'),
+    ).toBeInTheDocument()
+    expect(await screen.findByText('Video D')).toBeInTheDocument()
+    expect(resourcesApi.adminList).toHaveBeenCalledTimes(2)
   })
 
   it('hides and shows a resource', async () => {

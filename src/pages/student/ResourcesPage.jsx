@@ -46,7 +46,13 @@ export default function StudentResourcesPage() {
       const saved = await resourcesApi.setProgress(resource.id, 'completed')
       setStatus(resource.id, saved?.status || 'completed')
     } catch (markError) {
-      setSaveError(markError.message || 'Unable to save your progress. Try again.')
+      if (markError.status === 404) {
+        // Hidden or deleted since the list loaded.
+        setSaveError('This video is no longer available.')
+        reload()
+      } else {
+        setSaveError(markError.message || 'Unable to save your progress. Try again.')
+      }
     } finally {
       setSavingId(null)
     }

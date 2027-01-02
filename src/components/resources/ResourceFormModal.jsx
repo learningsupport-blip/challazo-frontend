@@ -117,6 +117,7 @@ export default function ResourceFormModal({ resource, topics, topicsError, onRel
           required
           type="url"
           inputMode="url"
+          maxLength={500}
           value={form.video_url}
           onChange={set('video_url')}
           error={errors.video_url}
