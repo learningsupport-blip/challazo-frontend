@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react'
 import { resourcesApi } from '../../api/resources'
 import { useAsync } from '../../hooks/useAsync'
-import { topicName } from '../../utils/resourceTopics'
-import { videoEmbedUrl } from '../../utils/videoLink'
+import { resourceTopicLabel } from '../../utils/resourceTopics'
 import { WRAP_APP } from '../../components/drop/theme'
 import PageHeader from '../../components/layout/PageHeader'
 import VideoPlayerModal from '../../components/resources/VideoPlayerModal'
@@ -29,8 +28,8 @@ export default function StudentResourcesPage() {
   const setStatus = (id, status) =>
     setData((current) => current.map((item) => (item.id === id ? { ...item, status } : item)))
 
-  const watch = (resource) => {
-    setPlaying(resource)
+  /** The first press of play on a new video saves "opened". */
+  const markOpened = (resource) => {
     if (resource.status !== 'not_started') return
     // Progress only: the video plays even if this is not saved.
     resourcesApi.setProgress(resource.id, 'opened').then(
@@ -94,13 +93,13 @@ export default function StudentResourcesPage() {
           </div>
           <div className="resource-grid">
             {resources.map((resource) => {
-              const playable = Boolean(videoEmbedUrl(resource.video_provider, resource.video_id))
+              const playable = Boolean(resource.video_play_url)
               const completed = resource.status === 'completed'
               return (
                 <Card className="resource-card" key={resource.id} data-testid="resource-card">
                   <CardBody>
                     <div className="resource-card__tags">
-                      <Badge variant="brand">{topicName(resource.topic)}</Badge>
+                      <Badge variant="brand">{resourceTopicLabel(resource)}</Badge>
                       {completed && (
                         <Badge variant="success">
                           <Icon name="check" size={13} /> Done
@@ -112,14 +111,14 @@ export default function StudentResourcesPage() {
                       <p className="resource-card__description">{resource.description}</p>
                     )}
                     {!playable && (
-                      <p className="resource-card__broken">This video link isn&apos;t working right now.</p>
+                      <p className="resource-card__broken">This video isn&apos;t available right now.</p>
                     )}
                     <div className="resource-card__actions">
                       <Button
                         variant="accent"
                         disabled={!playable}
                         leftIcon={<Icon name="play" size={16} />}
-                        onClick={() => watch(resource)}
+                        onClick={() => setPlaying(resource)}
                         aria-label={`Watch ${resource.title}`}
                       >
                         Watch
@@ -155,7 +154,12 @@ export default function StudentResourcesPage() {
         </Card>
       ) : null}
 
-      <VideoPlayerModal resource={playing} onClose={() => setPlaying(null)} />
+      <VideoPlayerModal
+        resource={playing}
+        onClose={() => setPlaying(null)}
+        onPlay={markOpened}
+        onReload={reload}
+      />
     </div>
   )
 }

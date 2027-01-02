@@ -1,26 +1,31 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ResourcesPage from '../ResourcesPage'
 import { resourcesApi } from '../../../api/resources'
 import { ApiError } from '../../../api/client'
+import { uploadVideoToStorage } from '../../../utils/videoUpload'
 
-// Every call the page makes is mocked: no test reaches a backend.
+// Every call the page makes is mocked: no test reaches a backend or storage.
 vi.mock('../../../api/resources', () => ({
   resourcesApi: {
     adminList: vi.fn(),
     topics: vi.fn(),
     progress: vi.fn(),
+    uploadUrl: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
     remove: vi.fn(),
     reorder: vi.fn(),
   },
 }))
+vi.mock('../../../utils/videoUpload', () => ({ uploadVideoToStorage: vi.fn() }))
 
+// GET /admin/resources/topics: the 9 fixed topics and "other", here shortened.
 const TOPICS = [
   { key: 'hackathon_fundamentals', name: 'Hackathon Fundamentals' },
   { key: 'problem_discovery', name: 'Problem Discovery' },
+  { key: 'other', name: 'Other' },
 ]
 
 function resource(id, order, extra = {}) {
@@ -28,21 +33,19 @@ function resource(id, order, extra = {}) {
     id,
     title: `Video ${id}`,
     description: `About ${id}`,
-    video_url: `https://youtu.be/dQw4w9WgXc${id}`,
-    video_provider: 'youtube',
-    video_id: `dQw4w9WgXc${id}`,
+    video_path: `gs://bucket/resources/${id}/video.mp4`,
+    video_play_url: `https://storage.example/resources/${id}/video.mp4?signed`,
     topic: 'hackathon_fundamentals',
+    custom_topic: null,
     is_hidden: false,
     order,
     created_by: 'u1',
+    updated_by: 'u1',
     created_at: '2027-01-01T10:00:00+05:30',
     updated_at: '2027-01-01T10:00:00+05:30',
     ...extra,
   }
 }
-
-const cardTitles = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
-const cardOf = (title) => screen.getByRole('heading', { name: title, level: 3 }).closest('[data-card]')
 
 // The backend numbers order from 1, and sends the list in any order here.
 const LIST = [resource('C', 3), resource('A', 1), resource('B', 2)]
@@ -52,6 +55,7 @@ const progressRow = (id, opened, completed) => ({
   resource_id: id,
   title: `Video ${id}`,
   topic: 'hackathon_fundamentals',
+  custom_topic: null,
   is_hidden: false,
   opened_count: opened,
   completed_count: completed,
@@ -60,6 +64,38 @@ const progressRow = (id, opened, completed) => ({
 // PUT /admin/resources/order answers with every resource, renumbered from 1.
 const savedOrder = async (ids) =>
   ids.map((id, index) => ({ ...LIST.find((item) => item.id === id), order: index + 1 }))
+
+// POST /admin/resources/upload-url
+const PLAN = {
+  upload_url: 'https://storage.example/upload?signed',
+  video_path: 'gs://bucket/resources/new1/video.mp4',
+  object_name: 'resources/new1/video.mp4',
+  content_type: 'video/mp4',
+  required_headers: { 'Content-Type': 'video/mp4' },
+  expires_in_seconds: 3600,
+  max_upload_bytes: 524288000,
+}
+
+const mp4 = (name = 'pitch.mp4') => new File(['video bytes'], name, { type: 'video/mp4' })
+
+const cardTitles = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+const cardOf = (title) => screen.getByRole('heading', { name: title, level: 3 }).closest('[data-card]')
+
+async function openAddForm(user) {
+  await user.click((await screen.findAllByRole('button', { name: 'Add resource' }))[0])
+  const dialog = screen.getByRole('dialog')
+  await waitFor(() =>
+    expect(within(dialog).getByRole('option', { name: 'Problem Discovery' })).toBeInTheDocument(),
+  )
+  return dialog
+}
+
+async function fillAddForm(user, dialog, { file = mp4(), topic = 'problem_discovery' } = {}) {
+  await user.type(within(dialog).getByLabelText(/Title/), '  Pitching ')
+  await user.type(within(dialog).getByLabelText(/Description/), 'How to pitch')
+  if (file) await user.upload(within(dialog).getByLabelText(/^Video/), file)
+  await user.selectOptions(within(dialog).getByLabelText(/^Topic/), topic)
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -71,6 +107,8 @@ beforeEach(() => {
     progressRow('C', 1, 0),
   ])
   resourcesApi.reorder.mockImplementation(savedOrder)
+  resourcesApi.uploadUrl.mockResolvedValue(PLAN)
+  uploadVideoToStorage.mockImplementation(async (_file, _plan, { onProgress }) => onProgress(100))
 })
 
 describe('Super Admin Resources page', () => {
@@ -83,6 +121,17 @@ describe('Super Admin Resources page', () => {
     expect(cardOf('Video B')).toHaveTextContent('Opened 0 · Done 0')
     expect(cardOf('Video C')).toHaveTextContent('Opened 1 · Done 0')
     expect(within(cardOf('Video A')).getByText('Hackathon Fundamentals')).toBeInTheDocument()
+  })
+
+  it('shows the custom topic text on an "Other" card', async () => {
+    resourcesApi.adminList.mockResolvedValue([
+      resource('A', 1, { topic: 'other', custom_topic: 'Team building' }),
+    ])
+    render(<ResourcesPage />)
+
+    await screen.findByText('Video A')
+    expect(within(cardOf('Video A')).getByText('Team building')).toBeInTheDocument()
+    expect(within(cardOf('Video A')).queryByText('Other')).not.toBeInTheDocument()
   })
 
   it('shows an empty state when there are no resources', async () => {
@@ -101,107 +150,241 @@ describe('Super Admin Resources page', () => {
     expect(await screen.findByText('Video A')).toBeInTheDocument()
   })
 
-  it('refuses a wrong video link without calling the backend', async () => {
-    resourcesApi.adminList.mockResolvedValue([])
+  it('previews a video with the normal video player', async () => {
     const user = userEvent.setup()
     render(<ResourcesPage />)
 
-    await user.click((await screen.findAllByRole('button', { name: 'Add resource' }))[0])
-    const dialog = screen.getByRole('dialog')
-    await user.type(within(dialog).getByLabelText(/Title/), 'Pitching')
-    await user.type(within(dialog).getByLabelText(/Video link/), 'https://youtube.com.evil.com/watch?v=dQw4w9WgXcQ')
-    await user.selectOptions(within(dialog).getByLabelText(/Topic/), 'problem_discovery')
-    await user.click(within(dialog).getByRole('button', { name: 'Add resource' }))
+    await user.click(await screen.findByRole('button', { name: 'Preview Video A' }))
 
-    expect(within(dialog).getByText('Enter a YouTube or Google Drive video link.')).toBeInTheDocument()
-    expect(resourcesApi.create).not.toHaveBeenCalled()
+    const dialog = screen.getByRole('dialog', { name: 'Video A' })
+    const video = within(dialog).getByTitle('Video A')
+    expect(video.tagName).toBe('VIDEO')
+    expect(video).toHaveAttribute('src', LIST[1].video_play_url)
+    expect(video).toHaveAttribute('controls')
   })
 
-  it('keeps fields within the backend limits', async () => {
+  it('uploads the video, then adds the resource with its video_path', async () => {
     resourcesApi.adminList.mockResolvedValue([])
+    resourcesApi.create.mockResolvedValue(resource('N', 1, { title: 'Pitching', topic: 'problem_discovery' }))
     const user = userEvent.setup()
     render(<ResourcesPage />)
 
-    await user.click((await screen.findAllByRole('button', { name: 'Add resource' }))[0])
-    const dialog = screen.getByRole('dialog')
-    expect(within(dialog).getByLabelText(/Title/)).toHaveAttribute('maxLength', '150')
-    expect(within(dialog).getByLabelText(/Description/)).toHaveAttribute('maxLength', '1000')
-    expect(within(dialog).getByLabelText(/Video link/)).toHaveAttribute('maxLength', '500')
-  })
-
-  it('adds a resource with a topic from the fixed list', async () => {
-    resourcesApi.adminList.mockResolvedValue([])
-    resourcesApi.create.mockResolvedValue(resource('C', 0, { title: 'Pitching', topic: 'problem_discovery' }))
-    const user = userEvent.setup()
-    render(<ResourcesPage />)
-
-    await user.click((await screen.findAllByRole('button', { name: 'Add resource' }))[0])
-    const dialog = screen.getByRole('dialog')
-    const topic = within(dialog).getByLabelText(/Topic/)
-    await waitFor(() => expect(within(topic).getByRole('option', { name: 'Problem Discovery' })).toBeInTheDocument())
-    await user.type(within(dialog).getByLabelText(/Title/), '  Pitching ')
-    await user.type(within(dialog).getByLabelText(/Description/), 'How to pitch')
-    await user.type(within(dialog).getByLabelText(/Video link/), 'https://drive.google.com/file/d/1AbCdEfGhIjKlMn/view')
-    await user.selectOptions(topic, 'problem_discovery')
+    const dialog = await openAddForm(user)
+    const file = mp4()
+    await fillAddForm(user, dialog, { file })
     await user.click(within(dialog).getByRole('button', { name: 'Add resource' }))
 
+    await screen.findByRole('heading', { name: 'Pitching', level: 3 })
+    expect(resourcesApi.uploadUrl).toHaveBeenCalledWith(file, expect.anything())
+    expect(uploadVideoToStorage).toHaveBeenCalledWith(file, PLAN, expect.objectContaining({ onProgress: expect.any(Function) }))
     expect(resourcesApi.create).toHaveBeenCalledWith({
       title: 'Pitching',
       description: 'How to pitch',
-      video_url: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMn/view',
       topic: 'problem_discovery',
+      custom_topic: null,
+      video_path: PLAN.video_path,
     })
-    expect(await screen.findByRole('heading', { name: 'Pitching', level: 3 })).toBeInTheDocument()
+    expect(resourcesApi.uploadUrl.mock.invocationCallOrder[0]).toBeLessThan(
+      resourcesApi.create.mock.invocationCallOrder[0],
+    )
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('shows the backend link error under the video link field', async () => {
+  it('shows a progress bar while the video uploads', async () => {
     resourcesApi.adminList.mockResolvedValue([])
-    resourcesApi.create.mockRejectedValue(
-      new ApiError('Enter a YouTube or Google Drive video link.', {
-        status: 400,
-        data: { detail: 'Enter a YouTube or Google Drive video link.' },
+    resourcesApi.create.mockResolvedValue(resource('N', 1, { title: 'Pitching' }))
+    let finish
+    uploadVideoToStorage.mockImplementation(
+      (_file, _plan, { onProgress }) =>
+        new Promise((resolve) => {
+          onProgress(40)
+          finish = resolve
+        }),
+    )
+    const user = userEvent.setup()
+    render(<ResourcesPage />)
+
+    const dialog = await openAddForm(user)
+    await fillAddForm(user, dialog)
+    await user.click(within(dialog).getByRole('button', { name: 'Add resource' }))
+
+    const bar = await within(dialog).findByRole('progressbar', { name: 'Video upload' })
+    expect(bar).toHaveAttribute('aria-valuenow', '40')
+    expect(within(dialog).getByRole('button', { name: 'Uploading… 40%' })).toBeDisabled()
+    expect(resourcesApi.create).not.toHaveBeenCalled()
+
+    finish()
+    await waitFor(() => expect(resourcesApi.create).toHaveBeenCalled())
+  })
+
+  it('needs a video when adding', async () => {
+    resourcesApi.adminList.mockResolvedValue([])
+    const user = userEvent.setup()
+    render(<ResourcesPage />)
+
+    const dialog = await openAddForm(user)
+    await fillAddForm(user, dialog, { file: null })
+    await user.click(within(dialog).getByRole('button', { name: 'Add resource' }))
+
+    expect(within(dialog).getByText('Choose a video to upload.')).toBeInTheDocument()
+    expect(resourcesApi.uploadUrl).not.toHaveBeenCalled()
+    expect(resourcesApi.create).not.toHaveBeenCalled()
+  })
+
+  it('refuses a file that is not a video without calling the backend', async () => {
+    resourcesApi.adminList.mockResolvedValue([])
+    const user = userEvent.setup({ applyAccept: false })
+    render(<ResourcesPage />)
+
+    const dialog = await openAddForm(user)
+    await fillAddForm(user, dialog, { file: new File(['%PDF'], 'notes.pdf', { type: 'application/pdf' }) })
+
+    expect(within(dialog).getByText('Choose a video file: MP4, MOV, WebM, MKV, MPEG, OGV or AVI.')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Add resource' }))
+    expect(resourcesApi.uploadUrl).not.toHaveBeenCalled()
+  })
+
+  it('refuses a video over the size limit with the student upload message', async () => {
+    resourcesApi.adminList.mockResolvedValue([])
+    const user = userEvent.setup()
+    render(<ResourcesPage />)
+
+    const dialog = await openAddForm(user)
+    const big = mp4('long.mp4')
+    Object.defineProperty(big, 'size', { value: 600 * 1024 * 1024 })
+    await fillAddForm(user, dialog, { file: big })
+
+    expect(within(dialog).getByText(/^Choose a video smaller than 500/)).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/^Video/)).toHaveAttribute('accept', expect.stringContaining('video/mp4'))
+  })
+
+  it('shows the backend upload error under the video field', async () => {
+    resourcesApi.adminList.mockResolvedValue([])
+    resourcesApi.uploadUrl.mockRejectedValue(
+      new ApiError('Video is too large (600.0 MiB; max 500 MiB).', {
+        status: 413,
+        data: { detail: 'Video is too large (600.0 MiB; max 500 MiB).' },
       }),
     )
     const user = userEvent.setup()
     render(<ResourcesPage />)
 
-    await user.click((await screen.findAllByRole('button', { name: 'Add resource' }))[0])
-    const dialog = screen.getByRole('dialog')
-    await user.type(within(dialog).getByLabelText(/Title/), 'Pitching')
-    await user.type(within(dialog).getByLabelText(/Video link/), 'https://youtu.be/dQw4w9WgXcQ')
-    await user.selectOptions(within(dialog).getByLabelText(/Topic/), 'problem_discovery')
+    const dialog = await openAddForm(user)
+    await fillAddForm(user, dialog)
     await user.click(within(dialog).getByRole('button', { name: 'Add resource' }))
 
-    const link = within(dialog).getByLabelText(/Video link/)
-    await waitFor(() => expect(link).toHaveAttribute('aria-invalid', 'true'))
-    expect(within(dialog).getByText('Enter a YouTube or Google Drive video link.')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Video is too large (600.0 MiB; max 500 MiB).')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/^Video/)).toHaveAttribute('aria-invalid', 'true')
+    expect(resourcesApi.create).not.toHaveBeenCalled()
   })
 
-  it('edits a resource', async () => {
-    resourcesApi.update.mockImplementation(async (id, payload) => resource(id, 0, payload))
+  it('does not upload the same file again when saving fails', async () => {
+    resourcesApi.adminList.mockResolvedValue([])
+    resourcesApi.create
+      .mockRejectedValueOnce(new Error('Server busy'))
+      .mockResolvedValueOnce(resource('N', 1, { title: 'Pitching' }))
+    const user = userEvent.setup()
+    render(<ResourcesPage />)
+
+    const dialog = await openAddForm(user)
+    await fillAddForm(user, dialog)
+    await user.click(within(dialog).getByRole('button', { name: 'Add resource' }))
+    expect(await within(dialog).findByText('Server busy')).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Add resource' }))
+    await screen.findByRole('heading', { name: 'Pitching', level: 3 })
+    expect(resourcesApi.uploadUrl).toHaveBeenCalledTimes(1)
+    expect(resourcesApi.create).toHaveBeenLastCalledWith(expect.objectContaining({ video_path: PLAN.video_path }))
+  })
+
+  it('asks for a custom topic when the topic is Other', async () => {
+    resourcesApi.adminList.mockResolvedValue([])
+    resourcesApi.create.mockImplementation(async (payload) => resource('N', 1, payload))
+    const user = userEvent.setup()
+    render(<ResourcesPage />)
+
+    const dialog = await openAddForm(user)
+    expect(within(dialog).queryByLabelText(/Custom topic/)).not.toBeInTheDocument()
+    await fillAddForm(user, dialog, { topic: 'other' })
+    const custom = within(dialog).getByLabelText(/Custom topic/)
+    expect(custom).toHaveAttribute('maxLength', '60')
+
+    await user.click(within(dialog).getByRole('button', { name: 'Add resource' }))
+    expect(within(dialog).getByText('Enter a custom topic.')).toBeInTheDocument()
+    expect(resourcesApi.uploadUrl).not.toHaveBeenCalled()
+
+    await user.type(custom, ' Team building ')
+    await user.click(within(dialog).getByRole('button', { name: 'Add resource' }))
+
+    await waitFor(() =>
+      expect(resourcesApi.create).toHaveBeenCalledWith(
+        expect.objectContaining({ topic: 'other', custom_topic: 'Team building' }),
+      ),
+    )
+    expect(await within(cardOf('Pitching')).findByText('Team building')).toBeInTheDocument()
+  })
+
+  it('shows the backend custom topic error under its field', async () => {
+    resourcesApi.adminList.mockResolvedValue([])
+    resourcesApi.create.mockRejectedValue(
+      new ApiError('Enter a custom topic when the topic is Other.', {
+        status: 400,
+        data: { detail: 'Enter a custom topic when the topic is Other.' },
+      }),
+    )
+    const user = userEvent.setup()
+    render(<ResourcesPage />)
+
+    const dialog = await openAddForm(user)
+    await fillAddForm(user, dialog, { topic: 'other' })
+    await user.type(within(dialog).getByLabelText(/Custom topic/), 'x')
+    await user.click(within(dialog).getByRole('button', { name: 'Add resource' }))
+
+    expect(await within(dialog).findByText('Enter a custom topic when the topic is Other.')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/Custom topic/)).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('edits a resource and keeps the old video when no new one is picked', async () => {
+    resourcesApi.update.mockImplementation(async (id, payload) => resource(id, 1, payload))
     const user = userEvent.setup()
     render(<ResourcesPage />)
 
     await user.click(await screen.findByRole('button', { name: 'Edit Video A' }))
     const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText(/Leave empty to keep the current video/)).toBeInTheDocument()
     const title = within(dialog).getByLabelText(/Title/)
     expect(title).toHaveValue('Video A')
     await user.clear(title)
     await user.type(title, 'Intro')
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }))
 
+    expect(await screen.findByRole('heading', { name: 'Intro', level: 3 })).toBeInTheDocument()
     expect(resourcesApi.update).toHaveBeenCalledWith('A', {
       title: 'Intro',
       description: 'About A',
-      video_url: 'https://youtu.be/dQw4w9WgXcA',
       topic: 'hackathon_fundamentals',
+      custom_topic: null,
     })
-    expect(await screen.findByRole('heading', { name: 'Intro', level: 3 })).toBeInTheDocument()
+    expect(resourcesApi.uploadUrl).not.toHaveBeenCalled()
+  })
+
+  it('edits a resource with a new video', async () => {
+    resourcesApi.update.mockImplementation(async (id, payload) => resource(id, 1, payload))
+    const user = userEvent.setup()
+    render(<ResourcesPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Edit Video A' }))
+    const dialog = screen.getByRole('dialog')
+    await user.upload(within(dialog).getByLabelText(/Replace video/), mp4('new.mp4'))
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() =>
+      expect(resourcesApi.update).toHaveBeenCalledWith('A', expect.objectContaining({ video_path: PLAN.video_path })),
+    )
   })
 
   it('deletes a resource after asking', async () => {
-    resourcesApi.remove.mockResolvedValue(null)
+    resourcesApi.remove.mockResolvedValue({ message: 'Resource deleted successfully' })
     const user = userEvent.setup()
     render(<ResourcesPage />)
 
@@ -275,7 +458,7 @@ describe('Super Admin Resources page', () => {
   })
 
   it('hides and shows a resource', async () => {
-    resourcesApi.update.mockImplementation(async (id, payload) => resource(id, 0, payload))
+    resourcesApi.update.mockImplementation(async (id, payload) => resource(id, 1, payload))
     const user = userEvent.setup()
     render(<ResourcesPage />)
 
@@ -285,5 +468,17 @@ describe('Super Admin Resources page', () => {
     expect(resourcesApi.update).toHaveBeenCalledWith('A', { is_hidden: true })
     expect(await within(cardOf('Video A')).findByText('Hidden')).toBeInTheDocument()
     expect(within(cardOf('Video A')).getByRole('button', { name: 'Show to students' })).toBeInTheDocument()
+  })
+
+  it('offers fresh play links when a preview fails', async () => {
+    const user = userEvent.setup()
+    render(<ResourcesPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Preview Video A' }))
+    fireEvent.error(within(screen.getByRole('dialog')).getByTitle('Video A'))
+
+    expect(await screen.findByText('This video could not be played')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Reload videos' }))
+    await waitFor(() => expect(resourcesApi.adminList).toHaveBeenCalledTimes(2))
   })
 })

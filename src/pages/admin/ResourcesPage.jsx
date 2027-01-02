@@ -2,9 +2,10 @@ import { useMemo, useState } from 'react'
 import { resourcesApi } from '../../api/resources'
 import { useAsync } from '../../hooks/useAsync'
 import { formatDateTime } from '../../utils/format'
-import { topicName } from '../../utils/resourceTopics'
+import { resourceTopicLabel } from '../../utils/resourceTopics'
 import { WRAP_APP } from '../../components/drop/theme'
 import ResourceFormModal from '../../components/resources/ResourceFormModal'
+import VideoPlayerModal from '../../components/resources/VideoPlayerModal'
 import Alert from '../../components/ui/Alert'
 import Badge from '../../components/ui/Badge'
 import Button from '../../components/ui/Button'
@@ -14,8 +15,6 @@ import Icon from '../../components/ui/Icon'
 import Input from '../../components/ui/Input'
 import Modal from '../../components/ui/Modal'
 import { LoadingBlock } from '../../components/ui/Spinner'
-
-const PROVIDER_NAMES = { youtube: 'YouTube', drive: 'Google Drive' }
 
 const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0)
 
@@ -29,6 +28,7 @@ export default function ResourcesPage() {
 
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState(null)
+  const [previewing, setPreviewing] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [deleteError, setDeleteError] = useState('')
@@ -44,7 +44,7 @@ export default function ResourcesPage() {
       (item) =>
         item.title?.toLowerCase().includes(needle) ||
         item.description?.toLowerCase().includes(needle) ||
-        topicName(item.topic).toLowerCase().includes(needle),
+        resourceTopicLabel(item).toLowerCase().includes(needle),
     )
   }, [ordered, query])
 
@@ -232,20 +232,22 @@ export default function ResourcesPage() {
                   </div>
                   <h3>{resource.title}</h3>
                   <div className="resource-card__tags">
-                    <Badge variant="brand">{topicName(resource.topic)}</Badge>
+                    <Badge variant="brand">{resourceTopicLabel(resource)}</Badge>
                     {resource.is_hidden && <Badge variant="warning" dot>Hidden</Badge>}
                   </div>
                   <p className="requirement-list-card__description">
                     {resource.description || 'No description provided.'}
                   </p>
-                  <a
+                  <Button
                     className="resource-card__link"
-                    href={resource.video_url}
-                    target="_blank"
-                    rel="noreferrer"
+                    variant="ghost"
+                    size="sm"
+                    leftIcon={<Icon name="play" size={15} />}
+                    onClick={() => setPreviewing(resource)}
+                    aria-label={`Preview ${resource.title}`}
                   >
-                    {PROVIDER_NAMES[resource.video_provider] || 'Video'} link
-                  </a>
+                    Preview video
+                  </Button>
                   <div className="requirement-list-card__footer">
                     <span>
                       Opened <strong>{count?.opened_count ?? 0}</strong> · Done{' '}
@@ -276,7 +278,7 @@ export default function ResourcesPage() {
               description={
                 searching
                   ? 'Try a different search term.'
-                  : 'Add a YouTube or Google Drive video for students to watch.'
+                  : 'Upload a short video for students to watch.'
               }
               action={searching ? undefined : addButton}
             />
@@ -294,6 +296,8 @@ export default function ResourcesPage() {
           onClose={() => setEditing(null)}
         />
       )}
+
+      <VideoPlayerModal resource={previewing} onClose={() => setPreviewing(null)} onReload={reload} />
 
       <Modal
         open={!!deleting}

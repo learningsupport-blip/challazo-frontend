@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import StudentResourcesPage from '../ResourcesPage'
 import { resourcesApi } from '../../../api/resources'
@@ -10,28 +10,27 @@ vi.mock('../../../api/resources', () => ({
   resourcesApi: { list: vi.fn(), setProgress: vi.fn() },
 }))
 
-const YOUTUBE = {
+// GET /resources: no bucket path, only the short-lived play link.
+const BASICS = {
   id: 'r1',
   title: 'What is a hackathon',
   description: 'The basics in five minutes',
-  video_url: 'https://youtu.be/dQw4w9WgXcQ',
-  video_provider: 'youtube',
-  video_id: 'dQw4w9WgXcQ',
+  video_play_url: 'https://storage.example/resources/r1/video.mp4?signed',
   topic: 'hackathon_fundamentals',
+  custom_topic: null,
   order: 1,
   status: 'not_started',
   opened_at: null,
   completed_at: null,
 }
 
-const DRIVE = {
+const TEAMS = {
   id: 'r2',
-  title: 'Pitch like a pro',
+  title: 'Working as a team',
   description: '',
-  video_url: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMn/view',
-  video_provider: 'drive',
-  video_id: '1AbCdEfGhIjKlMn',
-  topic: 'pitching_storytelling',
+  video_play_url: 'https://storage.example/resources/r2/video.webm?signed',
+  topic: 'other',
+  custom_topic: 'Team building',
   order: 2,
   status: 'completed',
   opened_at: '2027-01-02T10:00:00+05:30',
@@ -40,9 +39,14 @@ const DRIVE = {
 
 const cardOf = (title) => screen.getByRole('heading', { name: title, level: 3 }).closest('[data-card]')
 
+async function openPlayer(user, title) {
+  await user.click(await screen.findByRole('button', { name: `Watch ${title}` }))
+  return within(screen.getByRole('dialog', { name: title })).getByTitle(title)
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
-  resourcesApi.list.mockResolvedValue([DRIVE, YOUTUBE])
+  resourcesApi.list.mockResolvedValue([TEAMS, BASICS])
   // POST /resources/{id}/progress answers { resource_id, status, opened_at, completed_at }.
   resourcesApi.setProgress.mockImplementation(async (id, status) => ({
     resource_id: id,
@@ -58,44 +62,57 @@ describe('Student Resources page', () => {
 
     expect(await screen.findByText('1 of 2 done')).toBeInTheDocument()
     const titles = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
-    expect(titles).toEqual(['What is a hackathon', 'Pitch like a pro'])
+    expect(titles).toEqual(['What is a hackathon', 'Working as a team'])
 
     const first = cardOf('What is a hackathon')
     expect(first).toHaveTextContent('The basics in five minutes')
     expect(first).toHaveTextContent('Hackathon Fundamentals')
     expect(within(first).getByRole('button', { name: 'Watch What is a hackathon' })).toBeEnabled()
-    expect(cardOf('Pitch like a pro')).toHaveTextContent('Pitching & Storytelling')
   })
 
-  it('plays a YouTube video in the popup and saves "opened"', async () => {
+  it('shows the custom topic text for an "Other" video', async () => {
+    render(<StudentResourcesPage />)
+
+    const card = await waitFor(() => cardOf('Working as a team'))
+    expect(within(card).getByText('Team building')).toBeInTheDocument()
+    expect(within(card).queryByText('Other')).not.toBeInTheDocument()
+  })
+
+  it('plays the uploaded video with the normal video player', async () => {
     const user = userEvent.setup()
     render(<StudentResourcesPage />)
 
-    await user.click(await screen.findByRole('button', { name: 'Watch What is a hackathon' }))
+    const video = await openPlayer(user, 'What is a hackathon')
+    expect(video.tagName).toBe('VIDEO')
+    expect(video).toHaveAttribute('src', BASICS.video_play_url)
+    expect(video).toHaveAttribute('controls')
+    // Opening the popup alone is not "opened": pressing play is.
+    expect(resourcesApi.setProgress).not.toHaveBeenCalled()
+  })
 
-    const dialog = screen.getByRole('dialog', { name: 'What is a hackathon' })
-    expect(within(dialog).getByTitle('What is a hackathon')).toHaveAttribute(
-      'src',
-      'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
-    )
-    const fallback = within(dialog).getByRole('link', { name: 'Open it in a new tab' })
-    expect(fallback).toHaveAttribute('href', YOUTUBE.video_url)
-    expect(fallback).toHaveAttribute('target', '_blank')
+  it('sends "opened" once, the first time play is pressed', async () => {
+    const user = userEvent.setup()
+    render(<StudentResourcesPage />)
+
+    const video = await openPlayer(user, 'What is a hackathon')
+    fireEvent.play(video)
+    fireEvent.pause(video)
+    fireEvent.play(video)
+
+    await waitFor(() => expect(resourcesApi.setProgress).toHaveBeenCalledTimes(1))
     expect(resourcesApi.setProgress).toHaveBeenCalledWith('r1', 'opened')
+
+    // Closing and watching again does not send it again.
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
+    fireEvent.play(await openPlayer(user, 'What is a hackathon'))
+    expect(resourcesApi.setProgress).toHaveBeenCalledTimes(1)
   })
 
-  it('plays a Drive video in the same popup with its preview page', async () => {
+  it('does not send "opened" for a video already done', async () => {
     const user = userEvent.setup()
     render(<StudentResourcesPage />)
 
-    await user.click(await screen.findByRole('button', { name: 'Watch Pitch like a pro' }))
-
-    const dialog = screen.getByRole('dialog', { name: 'Pitch like a pro' })
-    expect(within(dialog).getByTitle('Pitch like a pro')).toHaveAttribute(
-      'src',
-      'https://drive.google.com/file/d/1AbCdEfGhIjKlMn/preview',
-    )
-    // Already done: watching again does not send "opened".
+    fireEvent.play(await openPlayer(user, 'Working as a team'))
     expect(resourcesApi.setProgress).not.toHaveBeenCalled()
   })
 
@@ -115,7 +132,7 @@ describe('Student Resources page', () => {
   it('shows a done video with its tick and no Mark as done button', async () => {
     render(<StudentResourcesPage />)
 
-    const card = await waitFor(() => cardOf('Pitch like a pro'))
+    const card = await waitFor(() => cardOf('Working as a team'))
     expect(within(card).getByText('Done')).toBeInTheDocument()
     expect(within(card).queryByRole('button', { name: /as done/ })).not.toBeInTheDocument()
   })
@@ -136,7 +153,7 @@ describe('Student Resources page', () => {
       new ApiError('Resource not found', { status: 404, data: { detail: 'Resource not found' } }),
     )
     // First load, then the reload without the removed video.
-    resourcesApi.list.mockResolvedValueOnce([DRIVE, YOUTUBE]).mockResolvedValue([DRIVE])
+    resourcesApi.list.mockResolvedValueOnce([TEAMS, BASICS]).mockResolvedValue([TEAMS])
     const user = userEvent.setup()
     render(<StudentResourcesPage />)
 
@@ -147,12 +164,24 @@ describe('Student Resources page', () => {
     expect(screen.getByText('1 of 1 done')).toBeInTheDocument()
   })
 
-  it('turns Watch off for a video link that cannot play', async () => {
-    resourcesApi.list.mockResolvedValue([{ ...YOUTUBE, video_provider: 'vimeo' }])
+  it('turns Watch off for a video without a play link', async () => {
+    resourcesApi.list.mockResolvedValue([{ ...BASICS, video_play_url: null }])
     render(<StudentResourcesPage />)
 
-    expect(await screen.findByText("This video link isn't working right now.")).toBeInTheDocument()
+    expect(await screen.findByText("This video isn't available right now.")).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Watch What is a hackathon' })).toBeDisabled()
+  })
+
+  it('offers fresh play links when the video fails to load', async () => {
+    const user = userEvent.setup()
+    render(<StudentResourcesPage />)
+
+    fireEvent.error(await openPlayer(user, 'What is a hackathon'))
+
+    expect(await screen.findByText('This video could not be played')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Reload videos' }))
+    await waitFor(() => expect(resourcesApi.list).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('shows an empty state when there are no resources', async () => {

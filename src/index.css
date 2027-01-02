@@ -5872,8 +5872,7 @@ html[data-theme='dark'] .topbar__theme { color: var(--color-volt); }
 /* ------------------------------- Resources ------------------------------- */
 /* Hidden from students: fade the content, not the buttons. */
 .resource-card--hidden h3,
-.resource-card--hidden .requirement-list-card__description,
-.resource-card--hidden .resource-card__link {
+.resource-card--hidden .requirement-list-card__description {
   opacity: .55;
 }
 
@@ -5886,10 +5885,18 @@ html[data-theme='dark'] .topbar__theme { color: var(--color-volt); }
 }
 
 .resource-card__link {
-  display: inline-block;
   margin-top: 10px;
-  font-size: .82rem;
-  font-weight: 600;
+}
+
+.resource-upload {
+  display: grid;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: .84rem;
+}
+
+.resource-upload .resource-progress__bar {
+  max-width: none;
 }
 
 .resource-progress {
@@ -5961,18 +5968,13 @@ html[data-theme='dark'] .topbar__theme { color: var(--color-volt); }
   background: #000;
 }
 
-.resource-player iframe {
+.resource-player video {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  border: 0;
-}
-
-.resource-player__link {
-  margin-top: 12px;
-  color: var(--text-muted);
-  font-size: .84rem;
+  object-fit: contain;
+  background: #000;
 }
 
 @media (max-width: 560px) {
