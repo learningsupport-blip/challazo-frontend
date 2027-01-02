@@ -18,6 +18,7 @@ import {
   previewScorecard,
   submissionLinkForGroup,
 } from '../../utils/scorecard'
+import { linkedinPostAnswers } from '../../utils/linkedin'
 import { formatDateTime } from '../../utils/format'
 import {
   BTN_GHOST,
@@ -294,6 +295,7 @@ export default function EvaluatorSubmissionDetailPage() {
     }
   }
   const mvpLink = submissionLinkForGroup(submission, 'mvp')
+  const linkedinLinks = linkedinPostAnswers(submission?.field_answers)
 
   return (
     <div className={`${WRAP_APP} py-7 md:py-10 admin-submission-detail`}>
@@ -452,6 +454,16 @@ export default function EvaluatorSubmissionDetailPage() {
                   </p>
                 </div>
               </div>
+              {linkedinLinks.map(([key, link]) => (
+                <div className="admin-response-block" key={key}>
+                  <span>LinkedIn post</span>
+                  <p>
+                    <a href={link} target="_blank" rel="noreferrer">
+                      {link}
+                    </a>
+                  </p>
+                </div>
+              ))}
               {videoUrl && (
                 <div className="evaluation-demo-block">
                   <div>

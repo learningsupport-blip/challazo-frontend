@@ -9,6 +9,11 @@ import { useAsync } from '../../hooks/useAsync'
 import { queryKeys } from '../../lib/queryKeys'
 import { invalidateQueries } from '../../lib/queryCache'
 import { formatFileSize } from '../../utils/format'
+import {
+  LINKEDIN_URL_ERROR,
+  LINKEDIN_URL_HINT,
+  isLinkedinPostUrl,
+} from '../../utils/linkedin'
 import Card, { CardBody, CardHeader } from '../../components/ui/Card'
 import Button from '../../components/ui/Button'
 import { buttonClass } from '../../components/ui/uiClasses'
@@ -100,6 +105,13 @@ function validateRequirement(requirement, answers) {
         errors[field.key] = 'Enter a complete URL beginning with http:// or https://.'
       }
     }
+    if (
+      field.field_type === 'linkedin_url' &&
+      !fieldValueIsEmpty(value) &&
+      !isLinkedinPostUrl(value)
+    ) {
+      errors[field.key] = LINKEDIN_URL_ERROR
+    }
   })
   return errors
 }
@@ -134,23 +146,28 @@ function firstAnswer(serialized, candidates) {
 
 function buildLegacyDetails(requirement, answers) {
   const serialized = serializeAnswers(requirement, answers)
-  const otherFields = (requirement?.fields || []).filter(
+  const responsesTitle = `Submission responses for ${requirement?.name || 'evaluation requirement'}`
+  // LinkedIn links have their own block for admins and evaluators, so they
+  // stay out of the text (they are still in field_answers).
+  const textFields = (requirement?.fields || []).filter(
+    (field) => field.field_type !== 'linkedin_url',
+  )
+  const otherFields = textFields.filter(
     (field) => !CORE_REQUIREMENT_KEYS.has(String(field?.key || '').trim().toLowerCase()),
   )
   const additional = otherFields
     .map((field) => `${field.label}: ${serialized[field.key] || 'Not provided'}`)
     .join('\n')
 
-  const fallbackSummary = (requirement?.fields || [])
+  const fallbackSummary = textFields
     .map((field) => `${field.label}: ${serialized[field.key] || 'Not provided'}`)
     .join('\n')
 
   return {
-    problem_statement:
-      serialized.problem_statement ||
-      `Submission responses for ${requirement?.name || 'evaluation requirement'}`,
+    problem_statement: serialized.problem_statement || responsesTitle,
     solution_description: [
-      serialized.solution_description || fallbackSummary,
+      // The backend needs some text: the title when nothing else is left.
+      serialized.solution_description || fallbackSummary || responsesTitle,
       additional && serialized.solution_description
         ? `Additional requirement responses:\n${additional}`
         : '',
@@ -188,12 +205,13 @@ function isVideoRequired(hackathon, roundIndex, participation) {
 }
 
 function RequirementField({ field, value, error, disabled, onChange }) {
+  const linkedin = field.field_type === 'linkedin_url'
   const common = {
     label: field.label,
     required: field.is_required,
     disabled,
     error,
-    hint: field.description || undefined,
+    hint: field.description || (linkedin ? LINKEDIN_URL_HINT : undefined),
   }
 
   if (field.field_type === 'textarea') {
@@ -240,9 +258,11 @@ function RequirementField({ field, value, error, disabled, onChange }) {
     )
   }
 
-  const type = ['url', 'number', 'date'].includes(field.field_type)
-    ? field.field_type
-    : 'text'
+  const type = linkedin
+    ? 'url'
+    : ['url', 'number', 'date'].includes(field.field_type)
+      ? field.field_type
+      : 'text'
   return (
     <Input
       {...common}
