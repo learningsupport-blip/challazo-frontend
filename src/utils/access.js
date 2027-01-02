@@ -2,8 +2,8 @@ import { ROLE_HOME, ROLES } from './constants'
 
 /**
  * Admin screen permission keys, as sent in `user.permissions` and saved on a
- * custom role. The SUPER_ADMIN_ONLY keys (Application Settings, and the Access
- * screens via `ROLE_MANAGEMENT`) are never on a custom
+ * custom role. The SUPER_ADMIN_ONLY keys (Application Settings, Resources, and
+ * the Access screens via `ROLE_MANAGEMENT`) are never on a custom
  * role — only Super Admin has it.
  */
 export const PERMISSIONS = {
@@ -12,6 +12,7 @@ export const PERMISSIONS = {
   HACKATHONS: 'hackathons',
   THEMES: 'themes',
   REQUIREMENTS: 'requirements',
+  RESOURCES: 'resources',
   VIDEO_ANALYSIS: 'video_analysis',
   STUDENT_MANAGEMENT: 'student_management',
   EVALUATOR_MANAGEMENT: 'evaluator_management',
@@ -83,6 +84,7 @@ export const ADMIN_SCREENS = [
   { permission: PERMISSIONS.HACKATHONS, to: '/hackathons' },
   { permission: PERMISSIONS.THEMES, to: '/admin/themes' },
   { permission: PERMISSIONS.REQUIREMENTS, to: '/admin/evaluation-requirements' },
+  { permission: PERMISSIONS.RESOURCES, to: '/admin/resources' },
   { permission: PERMISSIONS.VIDEO_ANALYSIS, to: '/admin/ai-prompts' },
   { permission: PERMISSIONS.STUDENT_MANAGEMENT, to: '/admin/users' },
   { permission: PERMISSIONS.EVALUATOR_MANAGEMENT, to: '/admin/evaluators' },
@@ -118,7 +120,11 @@ export const NO_ACCESS_PATH = '/admin/no-access'
  * they are never granted to Admin in code, never offered as a custom-role
  * checkbox, and dropped from a custom role saved before they were restricted.
  */
-export const SUPER_ADMIN_ONLY = [PERMISSIONS.APPLICATION_SETTINGS, PERMISSIONS.ROLE_MANAGEMENT]
+export const SUPER_ADMIN_ONLY = [
+  PERMISSIONS.APPLICATION_SETTINGS,
+  PERMISSIONS.ROLE_MANAGEMENT,
+  PERMISSIONS.RESOURCES,
+]
 
 /** Every admin screen built-in Admin gets. */
 const ADMIN_AREAS = ADMIN_SCREENS.map((screen) => screen.permission).filter(
