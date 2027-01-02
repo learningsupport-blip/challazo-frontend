@@ -27,6 +27,7 @@ const proxyPrefixes = [
   '/admin',
   '/hackathons',
   '/submissions',
+  '/resources',
   '/evaluation-requirements',
   '/ai-evaluation-metric-scoring',
   '/ai-evaluation-prompts',
